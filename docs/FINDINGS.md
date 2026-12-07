@@ -136,3 +136,34 @@ We scored the 3 Problem 1 models on 14 versions of the test sets: clean, JPEG qu
 - ResNet-50 is hurt most by enlarging (resize 1.5: ADM 0.46, GLIDE 0.41, BigGAN 0.26). Upscaling smooths away the fine detail it relies on.
 - DINOv2 changes least but starts lowest. Noise is its weak spot.
 - ResNet-50 on BigGAN goes from 0.42 to 0.68 with noise 10. Noise removes the detail that made BigGAN look "extra real" to it.
+
+## Notebook 08: augmentation retraining (Problem 2b)
+
+We retrained ResNet-50 and the CLIP probe on damaged training images: each train image gets random resize (0.5-1.5x), blur (sigma 0.1-2) and JPEG (quality 60-100), each with 50% chance (idea from Wang et al. 2020). For ResNet the damage is new every time an image is loaded. For CLIP we damage each train image once, extract features, and refit the logistic regression. Val and test stay clean. Noise is not in the training damage, so the noise conditions test damage the models never saw. Then both were scored on the same 14 conditions as notebook 06.
+
+- ResNet-50 + aug: best epoch 4, val AUROC 0.988. CLIP probe: best C = 10, val AUROC 0.984.
+- The 0.5 cutoff problem from notebook 06 is mostly fixed:
+
+  | SD1.4 fake accuracy | Clean | JPEG 50 | Blur 2 | Noise 10 |
+  |---|---|---|---|---|
+  | ResNet-50 | 0.96 | 0.48 | 0.26 | 0.13 |
+  | ResNet-50 + aug | 0.96 | 0.93 | 0.91 | 0.53 |
+  | CLIP + LR | 0.95 | 0.48 | 0.40 | 0.28 |
+  | CLIP + LR + aug | 0.93 | 0.87 | 0.86 | 0.43 |
+
+- Mean unseen AUROC:
+
+  | Model | Clean | JPEG 85 | JPEG 50 | Resize 1.5 | Blur 2 | Noise 10 | Social |
+  |---|---|---|---|---|---|---|---|
+  | ResNet-50 | 0.728 | 0.729 | 0.688 | 0.619 | 0.650 | 0.727 | 0.681 |
+  | ResNet-50 + aug | 0.711 | 0.718 | 0.706 | 0.701 | 0.694 | 0.705 | 0.702 |
+  | CLIP + LR | 0.839 | 0.768 | 0.732 | 0.779 | 0.719 | 0.764 | 0.730 |
+  | CLIP + LR + aug | 0.834 | 0.807 | 0.738 | 0.817 | 0.737 | 0.758 | 0.773 |
+
+- ResNet-50 + aug stays around 0.70 on unseen generators under every damage (it fell to 0.62-0.65 on resize and blur before). CLIP gains 0.04-0.08 on resize, blur and mild JPEG, but almost nothing at JPEG 50.
+- Noise was not trained on but still helped a bit (ResNet fake accuracy at noise 5: 0.44 to 0.82). At noise 10 both models still miss many fakes, and noise AUROC on unseen generators did not improve.
+- Costs: clean results dip a little (mean unseen AUROC: ResNet 0.728 to 0.711, CLIP 0.839 to 0.834). ResNet real accuracy on SD1.4 goes from 0.95 to 0.91. The old models looked good on real photos under damage partly because they called almost everything real.
+- Augmentation does not help with new generators. On clean images ResNet + aug is still near chance on ADM (0.55), GLIDE (0.64), VQDM (0.56) and BigGAN (0.51). CLIP + aug is still the better model there (mean unseen 0.834 vs 0.711).
+- ResNet + aug is the most stable on SD1.4 (the seen generator), CLIP + aug is best on unseen ones.
+- One training run, no confidence intervals for these differences. Differences of 0.04 or more are probably real, smaller ones are not checked.
+- Code: `RandomDegrade` (the augmentation) is defined in the notebook. Outputs are in `results/problem2b/`, `checkpoints/problem2b/` and `figures/08_*`.
