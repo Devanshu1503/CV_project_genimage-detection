@@ -36,15 +36,16 @@ Where we are: notebooks 01-04 and 06 have been run, see `docs/FINDINGS.md`. Befo
       `degrade.py`, `robustness.py` (nb 06), `generate.py`, `genmetrics.py` (nb 07), `augment.py` (nb 08).
 
 ## 3. MLOps (10 pts)
-- [ ] Deployment diagram + short text, e.g. upload -> preprocessing (the same RGB/crop/224/JPEG steps,
+- [x] Deployment diagram + short text, e.g. upload -> preprocessing (the same RGB/crop/224/JPEG steps,
       so inputs look like training data) -> model server (TorchServe or FastAPI + ONNX)
       -> score + threshold -> Grad-CAM on request. Also cover logging inputs and scores, batch vs
       real-time, and cost/latency of ViT-L vs ResNet-50.
-- [ ] Maintenance and retraining plan: watch score distributions and real/fake rates for drift,
+- [x] Maintenance and retraining plan: watch score distributions and real/fake rates for drift,
       keep a regular "new generator" test set (like our SDXL-Turbo set) as an early warning, decide when to
       retrain, version data (manifests + seeds), models (checkpoints + config hash) and metrics,
       and set a rule for swapping in a new model (e.g. it has to beat mean unseen AUROC on a fixed benchmark).
-- [ ] Optional demo: small Gradio app that loads `best.pt` or the CLIP probe.
+- [x] Optional demo: small Gradio app that loads `best.pt` or the CLIP probe. Done: `app/demo.py`, plus a FastAPI server `app/api.py`.
+- [ ] Run notebook 09 on Colab (latency, drift check on saved scores, promotion rule) and fill in its Findings cell, then add the numbers to `docs/MLOPS.md` and FINDINGS.md.
 
 ## 4. Report (80 pts) and presentation (20 pts)
 - [ ] Report sections per rubric: abstract, EDA, model training and evaluation (2 problems x 2 models,

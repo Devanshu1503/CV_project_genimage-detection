@@ -52,8 +52,9 @@ Paths are in [configs/config.yaml](configs/config.yaml) if your shortcuts have o
 | [06_problem1b_degradation](notebooks/06_problem1b_degradation.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Devanshu1503/CV_project_genimage-detection/blob/main/notebooks/06_problem1b_degradation.ipynb) | T4 GPU | scores the 3 Problem 1 models on JPEG-compressed, resized, blurred and noisy test images |
 | [07_problem2_generation](notebooks/07_problem2_generation.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Devanshu1503/CV_project_genimage-detection/blob/main/notebooks/07_problem2_generation.ipynb) | T4 GPU | makes 500 images each with SDXL-Turbo and SD-Turbo, compares realism, prompt match, speed and detectability |
 | [08_problem1b_augmentation](notebooks/08_problem1b_augmentation.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Devanshu1503/CV_project_genimage-detection/blob/main/notebooks/08_problem1b_augmentation.ipynb) | T4 GPU | retrains ResNet-50 and the CLIP probe on JPEG / resized / blurred images and reruns the damage tests |
+| [09_mlops_monitoring_demo](notebooks/09_mlops_monitoring_demo.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Devanshu1503/CV_project_genimage-detection/blob/main/notebooks/09_mlops_monitoring_demo.ipynb) | T4 GPU | latency, drift monitor on our saved scores, promotion rule, Gradio demo with a public link |
 
-For notebooks 03-08, pick Runtime > Change runtime type > T4 GPU first.
+For notebooks 03-09, pick Runtime > Change runtime type > T4 GPU first.
 
 Everything is resumable. If Colab disconnects, run all again and finished steps get skipped. ResNet training continues from its last checkpoint.
 
@@ -71,13 +72,16 @@ Colab uploads Drive writes in the background, and a new session can miss files t
 ```
 configs/config.yaml   all paths, sample sizes and hyperparameters
 src/                  the actual code, the notebooks just call it
-notebooks/            01-08 (clean, no outputs)
+app/                  Gradio demo (demo.py) and FastAPI server (api.py), see docs/MLOPS.md
+notebooks/            01-09 (clean, no outputs)
 executed_notebooks/   our Colab runs with outputs
 tests/                pytest, runs locally without the data
-docs/                 DATA.md, FINDINGS.md, NEXT_STEPS.md, PROJECT_CONTEXT.md
+docs/                 DATA.md, FINDINGS.md, NEXT_STEPS.md, PROJECT_CONTEXT.md, MLOPS.md
 ```
 
 To run the tests locally: `pip install -r requirements.txt`, then `python -m pytest -q`.
+
+To run the demo locally: `python -m app.demo --project-root /path/to/genimage_project` (the shared Drive folder, for example via Google Drive for Desktop).
 
 ## Status
 
@@ -89,7 +93,8 @@ To run the tests locally: `pip install -r requirements.txt`, then `python -m pyt
 - Notebook 07 (Problem 2, generation) is done. SDXL-Turbo follows prompts better (CLIP class top-1 0.876 vs 0.808) and its fakes are harder to catch, SD-Turbo is 2.3x faster with similar realism (KID).
 - Notebook 08 (Problem 1b, augmentation retraining) is done. ResNet-50 + augmentation catches 0.93 of SD1.4 fakes at JPEG 50 (0.48 before) and 0.91 with blur (0.26 before).
 - All results are in [docs/FINDINGS.md](docs/FINDINGS.md).
-- Next up: the MLOps part. See [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
+- MLOps: deployment design, monitoring and retraining plan in [docs/MLOPS.md](docs/MLOPS.md). Code in `src/inference.py`, `src/monitoring.py` and `app/`. Notebook 09 is written but not run yet.
+- Next up: run notebook 09, report and slides. See [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
 
 Notebooks 06 and 08 were called problem2 before Problem 2 became generation. Their Drive output folders keep the old names (`results/problem2/`, `results/problem2b/`, `checkpoints/problem2b/`, `features/problem2/`, `features/problem2b/`) so the saved runs still load.
 
