@@ -146,3 +146,28 @@ generation:
   models:                      # name: settings (both are 1-step distilled models, run in fp16 on a T4)
     SDXL-Turbo: {id: stabilityai/sdxl-turbo, steps: 1, guidance: 0.0, size: 512}
     SD-Turbo: {id: stabilityai/sd-turbo, steps: 1, guidance: 0.0, size: 512}
+
+# MLOps: serving, logging, monitoring (src/inference.py, src/monitoring.py, app/)
+mlops:
+  # checkpoint paths are relative to project_root
+  models:
+    clip_aug: {kind: clip, ckpt: checkpoints/problem2b/linear_probe_clip_aug.joblib, label: "CLIP ViT-L/14 + LR + aug"}
+    resnet50_aug: {kind: resnet50, ckpt: checkpoints/problem2b/resnet50_aug/best.pt, label: "ResNet-50 + aug"}
+    clip: {kind: clip, ckpt: checkpoints/linear_probe_clip.joblib, label: "CLIP ViT-L/14 + LR"}
+    resnet50: {kind: resnet50, ckpt: checkpoints/resnet50/best.pt, label: "ResNet-50 (fine-tuned)"}
+  champion: clip_aug           # best mean unseen AUROC under damage (nb 08)
+  explainer: resnet50_aug      # Grad-CAM only works on the ResNet
+  threshold: 0.5
+  uncertain_band: 0.1          # |p - threshold| < band -> "uncertain"
+  log_dir: logs/mlops          # relative to project_root, jsonl per day
+  drift:
+    bins: 10                   # quantile bins of the reference scores
+    psi_warn: 0.1
+    psi_alert: 0.25
+    fake_rate_tol: 0.10        # abs change in share called fake
+    min_window: 200            # fewer predictions -> no verdict
+  promotion:
+    min_gain_unseen: 0.01      # challenger mean unseen AUROC gain, CI low bound must be > 0
+    max_drop_seen: 0.01        # allowed SD1.4 AUROC drop
+    max_drop_worst_condition: 0.02
+    max_latency_ms: 500

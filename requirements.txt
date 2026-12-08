@@ -14,4 +14,8 @@ tqdm>=4.65
 torch>=2.1
 torchvision>=0.16
 transformers>=4.40
+# serving / demo (app/, docs/MLOPS.md)
+gradio>=4.0
+fastapi>=0.110
+uvicorn>=0.29
 pytest>=7.0
