@@ -20,7 +20,7 @@ flowchart LR
     API --> PRE
     UI --> PRE
     subgraph SVC[Service, src/inference.py]
-      PRE[Preprocess<br/>RGB, center crop, 224 px, JPEG q96<br/>same as training] --> CH[Champion<br/>CLIP ViT-L/14 + LR + aug]
+      PRE[Preprocess<br/>RGB, center crop, 224 px, JPEG q96<br/>same as training] --> CH[Deployed model<br/>CLIP ViT-L/14 + LR + aug]
       PRE --> EX[Explainer<br/>ResNet-50 + aug, Grad-CAM]
       CH --> V[Score + threshold<br/>real / uncertain / fake]
     end
@@ -40,7 +40,7 @@ flowchart LR
 | Box | Code | Notes |
 |---|---|---|
 | Preprocess | `inference.preprocess_upload` | In-memory version of `image_utils.process_file`. A test checks it gives the same pixels as our training images (`tests/test_inference.py`). This matters: without it, a PNG upload is a different input than anything the model trained on. |
-| Champion | `ProbeDetector` (CLIP) | Best mean unseen AUROC clean (0.834) and under "social" damage (0.773), nb 08. |
+| Deployed model | `ProbeDetector` (CLIP) | Proposal: CLIP + aug, the damage-trained version of the Problem 1a champion (CLIP was promoted over ResNet-50 on unseen generators, 0.839 vs 0.728). Best mean unseen AUROC clean (0.834) and under "social" damage (0.773), nb 08. Not the same as the champion / challenger labels in Problems 1a and 1b. |
 | Explainer | `ResNetDetector.explain` | Our own Grad-CAM (`src/gradcam.py`). CLIP + LR has no conv layer to explain, so the heatmap comes from ResNet-50 + aug and the UI says so. |
 | Verdict | `inference.verdict` | `threshold` 0.5 and `uncertain_band` 0.1 in `config.yaml > mlops`. |
 | Prediction log | `inference.PredictionLog` | One json line per request: time, request id, model + version, P(fake), verdict, latency, upload sha256 / format / size / JPEG quality. No pixels are stored, so no user photos are kept. |
@@ -60,7 +60,7 @@ API (`uvicorn app.api:app`, the lab UI is at `/`):
 ### Serving choices
 
 - **Real-time vs batch.** Uploads need an answer in about a second, so we serve in real time. Re-scoring old images after a model update can run as a batch job with the same `Service` class.
-- **CPU vs GPU.** ResNet-50 (25M parameters) is fine on CPU. CLIP ViT-L/14 (about 300M parameters in the image encoder) wants a GPU for real traffic. Notebook 09 measures p50/p95 latency of both on a T4. A cheaper setup would run ResNet-50 + aug on CPU first and send only uncertain cases to CLIP.
+- **CPU vs GPU.** ResNet-50 (25M parameters) is fine on CPU. CLIP ViT-L/14 (about 300M parameters in the image encoder) wants a GPU for real traffic. Measured on a T4 in notebook 09, end to end from the raw file: ResNet-50 + aug p50 19 ms / p95 36 ms (53 ms p95 with Grad-CAM), CLIP ViT-L/14 + aug p50 64 ms / p95 71 ms. A cheaper setup would run ResNet-50 + aug on CPU first and send only uncertain cases to CLIP.
 - **Packaging.** A Docker image with the repo, `requirements.txt` and the checkpoints pulled from the registry at startup. For more speed: export to ONNX / TorchScript, fp16 on GPU, and batch the requests.
 - **Same code path.** The lab UI, the Gradio demo and the API all call `Service`, so what we demo is what we deploy.
 - **Startup.** Models load in a background thread, cheapest first (ResNet, then DINOv2, then CLIP ViT-L, whose backbone is shared by CLIP and CLIP + aug). The UI shows each model's status while it loads.
@@ -80,14 +80,18 @@ API (`uvicorn app.api:app`, the lab UI is at `/`):
 
 Daily job over the prediction log (`drift_over_time`), per model:
 
-1. **Score drift.** PSI of the live P(fake) distribution against a reference: the champion's scores on our clean test set. Bins are quantiles of the reference. Below 0.1 is ok, 0.1 to 0.25 is a warning, above 0.25 is an alert. We also log the KS statistic.
+1. **Score drift.** PSI of the live P(fake) distribution against a reference: the deployed model's scores on our clean test set. Bins are quantiles of the reference. Below 0.1 is ok, 0.1 to 0.25 is a warning, above 0.25 is an alert. We also log the KS statistic.
 2. **Share called fake.** An alert if it moves by more than 0.10 from the reference. We have no labels in production, so this is the most direct signal. A drop means new fakes are slipping through or uploads got more compressed (both seen in nb 06).
 3. **Input mix.** Upload format (JPEG/PNG/WEBP), size and JPEG quality, all from the log. An alert if the format mix moves (TV distance >= 0.2). A platform switching to WEBP would change what the model sees.
 4. **Canary sets (early warning).** Every month, generate about 500 fakes with the newest public generators (for example SDXL-Turbo, nb 07 plan), add 500 fresh real photos, and score them with the same pipeline. If AUROC on a canary falls below 0.75, retrain.
 5. **Labelled sample.** Moderators label about 1% of traffic, oversampling the uncertain band. This gives real accuracy, F1 and real/fake accuracy over time with `evaluate.compute_metrics`.
 6. **Service health.** p95 latency, error rate (bad uploads, 413/415), GPU memory.
 
-Notebook 09 tests the drift rules on our saved scores. The reference is clean, and the "live" windows are our 13 degradation conditions and a stream where the fakes come from unseen generators. This shows which shifts the monitor would actually catch.
+Notebook 09 tests the drift rules on our saved scores. The reference is clean, and the "live" windows are our 13 degradation conditions and a stream where the fakes come from unseen generators. This shows which shifts the monitor would actually catch. Results:
+
+- For CLIP + aug only blur 2 (warn) and noise 5 / 10 (alert, PSI 0.34 / 0.53) are flagged. Less robust models raise more alarms (plain CLIP 5 conditions, ResNet-50 10 of 13), so alarms appear where the models break.
+- It can miss real quality loss: CLIP + aug at JPEG 50 stays ok (PSI 0.015) while mean unseen AUROC drops 0.834 to 0.738. This is why the plan keeps the labelled sample and canary sets.
+- New generators are caught without labels: with SD1.4 traffic as reference, SD1.5 stays ok and every other generator raises an alert, mostly because the share called fake drops (ADM 0.12, BigGAN 0.13 vs 0.47).
 
 ## 5. Retraining plan
 
@@ -104,7 +108,7 @@ Pipeline (the notebooks we already have, run in order):
 2. Retrain with augmentation (nb 08): random resize, blur, JPEG; ResNet fine-tune; CLIP features + logistic regression.
 3. Evaluate on the fixed benchmark: 8 GenImage generators x 14 conditions (nb 06 / 08), plus all canary sets. Same metrics as always (`src/evaluate.py`), bootstrap CIs (`src/stats.py`).
 4. Apply the promotion rule (section 6). If it passes, run the challenger in shadow mode for a week: it scores live traffic but its answers are only logged.
-5. Promote by switching `mlops.champion` in the config. Keep the old checkpoint for rollback.
+5. Promote by switching `mlops.champion` (the deployed model) in the config. Keep the old checkpoint for rollback.
 
 ## 6. Champion / challenger promotion rule
 
@@ -115,7 +119,9 @@ Pipeline (the notebooks we already have, run in order):
 - the worst degradation condition (mean unseen AUROC) drops by at most 0.02
 - p95 latency stays under 500 ms
 
-Notebook 09 runs this rule on our own models. It checks whether CLIP + LR + aug should have replaced CLIP + LR, using the nb 06/08 scores.
+Notebook 09 runs this rule on our own models. It checks whether CLIP + LR + aug should have replaced CLIP + LR, using the nb 06/08 scores. Result: **neither + aug model passes**. CLIP + aug vs CLIP: mean unseen AUROC -0.005 (CI low -0.011). ResNet-50 + aug vs ResNet-50: -0.017 (CI low -0.024). The + aug models win under damage instead (worst condition +0.018 / +0.075, social +0.043 / +0.021), which this rule does not reward. See the open decision below.
+
+**Open decision for the team:** the team promoted CLIP to champion in Problem 1a (slides). The proposed deployed model, CLIP + aug, does not pass our own clean-data rule against plain CLIP. Either deploy plain CLIP, or add a robustness path to the rule (for example: promote if clean mean unseen AUROC drops by at most 0.01 and the worst-condition or social AUROC rises by at least 0.02).
 
 ## 7. Versioning and reproducibility
 

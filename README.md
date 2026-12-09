@@ -93,8 +93,8 @@ To run the Forensics Lab UI locally: `GENIMAGE_PROJECT_ROOT=/path/to/genimage_pr
 - Notebook 07 (Problem 2, generation) is done. SDXL-Turbo follows prompts better (CLIP class top-1 0.876 vs 0.808) and its fakes are harder to catch, SD-Turbo is 2.3x faster with similar realism (KID).
 - Notebook 08 (Problem 1b, augmentation retraining) is done. ResNet-50 + augmentation catches 0.93 of SD1.4 fakes at JPEG 50 (0.48 before) and 0.91 with blur (0.26 before).
 - All results are in [docs/FINDINGS.md](docs/FINDINGS.md).
-- MLOps: deployment design, monitoring and retraining plan in [docs/MLOPS.md](docs/MLOPS.md). Code in `src/inference.py`, `src/monitoring.py` and `app/`. Notebook 09 is written but not run yet.
-- Next up: run notebook 09, report and slides. See [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
+- MLOps: deployment design, monitoring and retraining plan in [docs/MLOPS.md](docs/MLOPS.md). Code in `src/inference.py`, `src/monitoring.py` and `app/`. Notebook 09 is done: T4 latency ResNet-50 + aug 19 ms, CLIP + aug 64 ms (p50); the drift monitor flags new generators without labels; neither + aug model passes the clean-data promotion rule.
+- Next up: confirm the deployed model and promotion rule (see docs/MLOPS.md), report and slides. See [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
 
 Notebooks 06 and 08 were called problem2 before Problem 2 became generation. Their Drive output folders keep the old names (`results/problem2/`, `results/problem2b/`, `checkpoints/problem2b/`, `features/problem2/`, `features/problem2b/`) so the saved runs still load.
 
