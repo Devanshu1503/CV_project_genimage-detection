@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 
 from app.common import build_hub
-from src.inference import PredictionLog, Service
+from src.inference import PredictionLog, Service, jpeg_backend
 
 hub, cfg, ROOT = build_hub(os.environ.get("GENIMAGE_PROJECT_ROOT"), os.environ.get("GENIMAGE_MODELS"),
                            os.environ.get("GENIMAGE_DEVICE", "auto"),
@@ -89,7 +89,7 @@ def index():
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "device": hub.device, "models": hub.status}
+    return {"status": "ok", "device": hub.device, "models": hub.status, "jpeg": jpeg_backend()}
 
 
 @app.get("/api/models")
@@ -102,7 +102,7 @@ def models():
                     "status": hub.status.get(n, "not configured"), "error": hub.errors.get(n),
                     "version": getattr(d, "version", None), "can_explain": bool(getattr(d, "can_explain", False)),
                     "deployed": n == M["champion"]})
-    return {"device": hub.device, "threshold": M["threshold"], "band": M["uncertain_band"], "models": out}
+    return {"device": hub.device, "threshold": M["threshold"], "band": M["uncertain_band"], "jpeg": jpeg_backend(), "models": out}
 
 
 @app.post("/api/analyze")

@@ -10,8 +10,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.config import get_paths, load_config  # noqa: E402
-from src.inference import (PredictionLog, ResNetDetector, Service, StandInDetector, load_detector,  # noqa: E402
-                           pick_device)
+from src.inference import (PredictionLog, ResNetDetector, Service, StandInDetector, jpeg_backend,  # noqa: E402
+                           load_detector, pick_device)
 
 # cheap models first so the UI is usable while CLIP ViT-L loads
 LOAD_ORDER = {"resnet50": 0, "dinov2": 1, "clip": 2}
@@ -78,6 +78,10 @@ def build_hub(project_root=None, models=None, device="auto", allow_untrained=Fal
     root = Path(project_root) if project_root else get_paths(cfg).project_root
     m = cfg["mlops"]
     names = [s.strip() for s in models.split(",")] if models else list(m["models"])
+    jb = jpeg_backend()
+    if not jb["matches_training"]:
+        print(f"[serve] WARNING: Pillow uses JPEG lib {jb['version']}, not libjpeg-turbo like the Colab training runs. "
+              "Scores can differ by ~0.05 (CLIP). Fix: pip install --force-reinstall pillow (PyPI wheel).")
     hub = ModelHub(cfg, root, names, pick_device(device), allow_untrained)
     return hub.load_all(background), cfg, root
 

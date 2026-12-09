@@ -96,3 +96,9 @@ def test_standin_and_analyze_stress():
     s = st["scores"]["clip"]
     assert len(s) == 3 and s[0] > s[2]  # harsh JPEG removes the detail the stand-in scores
     assert len(svc.stress(raw, ["clip"], "social", [None, 75])["scores"]["clip"]) == 2
+
+
+def test_jpeg_backend_reports():
+    from src.inference import jpeg_backend
+    jb = jpeg_backend()
+    assert set(jb) == {"libjpeg_turbo", "version", "matches_training"} and jb["matches_training"] == jb["libjpeg_turbo"]

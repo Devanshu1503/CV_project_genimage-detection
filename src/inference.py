@@ -28,6 +28,15 @@ def preprocess_upload(img: Image.Image, size: int = 224, quality: int = 96, subs
     return Image.open(buf).convert("RGB")
 
 
+def jpeg_backend() -> dict:
+    """Which JPEG codec Pillow uses. Training ran on Colab (libjpeg-turbo). Conda's Pillow uses
+    IJG libjpeg 9, which decodes the same file slightly differently and moved CLIP scores by ~0.05."""
+    from PIL import features
+    turbo = bool(features.check_feature("libjpeg_turbo"))
+    ver = features.version("libjpeg_turbo") if turbo else features.version("jpg")
+    return {"libjpeg_turbo": turbo, "version": ver, "matches_training": turbo}
+
+
 def input_info(raw: bytes) -> dict:
     """What we log about an upload (never the image itself)."""
     info = {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw), "format": None,

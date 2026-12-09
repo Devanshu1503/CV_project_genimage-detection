@@ -42,6 +42,7 @@ async function loadModels() {
   }
   renderModels();
   $("#chip-standin").classList.toggle("hidden", !S.models.some((m) => m.status === "stand-in"));
+  $("#chip-jpeg").classList.toggle("hidden", !r.jpeg || r.jpeg.matches_training);
   if (S.models.some((m) => m.status === "queued" || m.status === "loading")) setTimeout(loadModels, 1500);
 }
 
