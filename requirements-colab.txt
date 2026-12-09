@@ -9,3 +9,9 @@
 pyyaml
 tqdm
 transformers
+
+# Problem 2 (nb 07): text-to-image generation + FID/KID
+diffusers
+accelerate
+torchmetrics
+torch-fidelity
