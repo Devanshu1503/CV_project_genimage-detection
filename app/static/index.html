@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deepfake Forensics Lab · GenImage</title>
+  <link rel="stylesheet" href="/static/style.css?v=2">
+</head>
+<body>
+<aside id="sidebar">
+  <div class="brand">
+    <div class="brand-mark">◈</div>
+    <div>
+      <div class="brand-title">Forensics Lab</div>
+      <div class="brand-sub">Real vs AI-generated · GenImage</div>
+    </div>
+  </div>
+
+  <div class="side-section">
+    <div class="side-head"><span>Models</span><button id="sel-all" class="link">all</button></div>
+    <div class="group-title">Problem 1 · trained on SD1.4</div>
+    <div id="models-p1" class="model-list"></div>
+    <div class="group-title">Problem 2 · + augmentation</div>
+    <div id="models-p2" class="model-list"></div>
+  </div>
+
+  <div class="side-section">
+    <div class="side-head"><span>Decision threshold</span><span id="thr-val" class="mono">0.50</span></div>
+    <input id="thr" type="range" min="0.05" max="0.95" step="0.01" value="0.5">
+    <div class="hint">Scores within ±<span id="band-val">0.10</span> of it count as <b>uncertain</b>.</div>
+  </div>
+
+  <div class="side-section">
+    <label class="toggle">
+      <input id="challenge" type="checkbox">
+      <span class="track"><span class="knob"></span></span>
+      <span><b>Beat the model</b><br><small>guess first on test samples</small></span>
+    </label>
+  </div>
+
+  <div class="side-foot">
+    UChicago MSADS · ADSP 31023<br>
+    Goyal · Khadka · Khan · Kini · Rakh
+  </div>
+</aside>
+
+<main>
+  <header class="top">
+    <div>
+      <h1>Real or AI-generated?</h1>
+      <div class="pipeline">
+        <span>upload</span><i>→</i><span>center crop</span><i>→</i><span>224 px</span><i>→</i><span>JPEG q96</span><i>→</i><span>detectors</span><i>→</i><span>verdict</span>
+      </div>
+    </div>
+    <div class="chips">
+      <span class="chip warn-chip hidden" id="chip-standin" title="No checkpoints found: these are placeholder scores from image sharpness, not trained models">⚠ stand-in models, scores are not real</span>
+      <span class="chip" id="chip-device">device …</span>
+      <span class="chip" id="chip-session">0 analysed</span>
+    </div>
+  </header>
+
+  <section class="card input-card">
+    <div id="drop" class="drop">
+      <input id="file" type="file" accept="image/*" hidden>
+      <div class="drop-inner">
+        <div class="drop-icon">⇪</div>
+        <div class="drop-title">Drop an image</div>
+        <div class="drop-sub">or click / paste · any format, any size</div>
+      </div>
+      <img id="drop-preview" alt="">
+    </div>
+    <div class="gallery-wrap">
+      <div class="gallery-head">
+        <div><b>Test samples</b> <small>held-out GenImage test set, never seen in training</small></div>
+        <div id="gen-filter" class="seg small"></div>
+      </div>
+      <div id="gallery" class="gallery"><div class="empty">Loading samples…</div></div>
+    </div>
+  </section>
+
+  <section id="results" class="hidden">
+    <div class="grid2">
+      <div class="card viewer">
+        <div class="seg" id="view-tabs">
+          <button data-v="orig" class="on">Original</button>
+          <button data-v="input">Model input</button>
+          <button data-v="cam">Grad-CAM</button>
+          <button data-v="fft">Spectrum</button>
+        </div>
+        <div class="stage" id="stage">
+          <img id="v-img" alt="">
+          <img id="v-heat" alt="" class="heat">
+          <div class="scan"></div>
+          <div id="damage-tag" class="damage-tag hidden"></div>
+        </div>
+        <div id="cam-ctl" class="ctl hidden">
+          <select id="cam-model"></select>
+          <label>overlay <input id="cam-alpha" type="range" min="0" max="1" step="0.01" value="0.65"></label>
+        </div>
+        <div id="view-note" class="note"></div>
+      </div>
+
+      <div class="card verdicts">
+        <div id="consensus" class="consensus"></div>
+        <div id="guess" class="guess hidden">
+          <div class="guess-q">Your call first. Real photo or AI-generated?</div>
+          <div class="guess-btns">
+            <button data-g="0" class="g-real">📷 Real photo</button>
+            <button data-g="1" class="g-fake">✦ AI-generated</button>
+          </div>
+        </div>
+        <div id="rows" class="rows"></div>
+        <div id="facts" class="facts"></div>
+      </div>
+    </div>
+
+    <div class="card stress">
+      <div class="stress-head">
+        <div>
+          <h2>Would it survive social media?</h2>
+          <div class="sub">Same image, damaged step by step (Problem 2). Click a point to inspect it.</div>
+        </div>
+        <div class="seg" id="stress-tabs">
+          <button data-f="jpeg" class="on">JPEG</button>
+          <button data-f="resize">Resize</button>
+          <button data-f="blur">Blur</button>
+          <button data-f="noise">Noise</button>
+          <button data-f="social">Re-upload</button>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <svg id="chart" viewBox="0 0 900 300" preserveAspectRatio="none"></svg>
+        <div id="tip" class="tip hidden"></div>
+      </div>
+      <div class="stress-foot">
+        <div id="legend" class="legend"></div>
+        <div id="stress-caption" class="caption"></div>
+      </div>
+    </div>
+
+    <div id="board" class="card board hidden">
+      <h2>Scoreboard</h2>
+      <div id="board-rows" class="board-rows"></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/static/app.js?v=2"></script>
+</body>
+</html>
