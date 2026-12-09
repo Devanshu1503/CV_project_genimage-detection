@@ -96,9 +96,9 @@ class ResNetDetector:
         with torch.no_grad():
             return torch.sigmoid(self.model(x).squeeze(1).float()).cpu().numpy()
 
-    def explain(self, img: Image.Image, sign: str = "fake") -> tuple[np.ndarray, float]:
-        """Grad-CAM overlay (uint8, crop_size x crop_size) and P(fake)."""
-        from .gradcam import GradCAM, get_layer, overlay, to_uint8
+    def explain_raw(self, img: Image.Image, sign: str = "fake") -> tuple[np.ndarray, np.ndarray, float]:
+        """Model input crop (uint8), Grad-CAM map in [0,1] (same size) and P(fake)."""
+        from .gradcam import GradCAM, get_layer, to_uint8
         x = self.tf(img).unsqueeze(0).to(self.device)
         with self._lock:
             cam = GradCAM(self.model, get_layer(self.model, "layer4"))
@@ -106,7 +106,13 @@ class ResNetDetector:
                 cams, probs = cam(x, sign=sign)
             finally:
                 cam.remove()
-        return overlay(to_uint8(x[0]), cams[0]), float(probs[0])
+        return to_uint8(x[0]), cams[0], float(probs[0])
+
+    def explain(self, img: Image.Image, sign: str = "fake") -> tuple[np.ndarray, float]:
+        """Grad-CAM overlay (uint8, crop_size x crop_size) and P(fake)."""
+        from .gradcam import overlay
+        crop, cam, p = self.explain_raw(img, sign)
+        return overlay(crop, cam), p
 
 
 class ProbeDetector:
@@ -135,15 +141,51 @@ class ProbeDetector:
         return self.clf.predict_proba(z)[:, 1]
 
 
-def load_detector(name: str, cfg: dict, project_root: str | Path, device: str = "cpu"):
-    """Build a detector from cfg['mlops']['models'][name]."""
+class StandInDetector:
+    """UI smoke tests without checkpoints: score from high-frequency energy, NOT a trained model.
+    Picked so JPEG / blur lower the score like the real models do (nb 06)."""
+
+    def __init__(self, name: str, kind: str, label: str | None = None, crop_size: int = 192):
+        self.name, self.kind, self.label = name, kind, (label or name) + " (stand-in)"
+        self.version, self.meta = "stand-in", {}
+        self.offset = (sum(map(ord, name)) % 7 - 3) * 0.15  # models disagree a little
+        self.can_explain = kind == "resnet50"
+        if self.can_explain:
+            self._cam = ResNetDetector(None, crop_size, "cpu", name)
+
+    def score(self, imgs: list[Image.Image]) -> np.ndarray:
+        out = []
+        for im in imgs:
+            g = np.asarray(im.convert("L"), dtype=np.float32)
+            hf = np.abs(np.diff(g, axis=0)).mean() + np.abs(np.diff(g, axis=1)).mean()
+            out.append(1 / (1 + np.exp(-(hf - 12.0) / 3.0 - self.offset)))
+        return np.asarray(out)
+
+    def explain_raw(self, img, sign="fake"):
+        crop, cam, _ = self._cam.explain_raw(img, sign)
+        return crop, cam, float(self.score([img])[0])
+
+    def explain(self, img, sign="fake"):
+        from .gradcam import overlay
+        crop, cam, p = self.explain_raw(img, sign)
+        return overlay(crop, cam), p
+
+
+def load_detector(name: str, cfg: dict, project_root: str | Path, device: str = "cpu",
+                  extractors: dict | None = None):
+    """Build a detector from cfg['mlops']['models'][name]. extractors: kind -> loaded backbone,
+    shared so CLIP and CLIP + aug don't load ViT-L twice."""
     m = cfg["mlops"]["models"][name]
     ckpt = Path(project_root) / m["ckpt"]
     if not ckpt.exists():
         raise FileNotFoundError(f"{name}: checkpoint not found at {ckpt}")
     if m["kind"] == "resnet50":
         return ResNetDetector(ckpt, cfg["training"]["resnet50"]["crop_size"], device, name, m.get("label"))
-    return ProbeDetector(m["kind"], ckpt, cfg, device, name, m.get("label"))
+    ext = None if extractors is None else extractors.get(m["kind"])
+    det = ProbeDetector(m["kind"], ckpt, cfg, device, name, m.get("label"), extractor=ext)
+    if extractors is not None:
+        extractors[m["kind"]] = det.extractor
+    return det
 
 
 class PredictionLog:
@@ -204,3 +246,43 @@ class Service:
                 out["gradcam"], out["gradcam_p_fake"] = exp.explain(img)
                 out["gradcam_model"] = exp.name
         return out
+
+    def _prep(self, raw: bytes) -> Image.Image:
+        return preprocess_upload(Image.open(io.BytesIO(raw)), self.pp["image_size"], self.pp["jpeg_quality"],
+                                 self.pp["jpeg_subsampling"], self.pp["resample"])
+
+    def analyze(self, raw: bytes, models: list[str], steps=None, threshold: float | None = None,
+                explain: bool = True, source: str = "lab") -> dict:
+        """Several models on one upload (optionally damaged first), for the lab UI."""
+        from .degrade import apply_steps
+        from .image_utils import log_fft_spectrum
+        thr = self.threshold if threshold is None else float(threshold)
+        img = apply_steps(self._prep(raw), steps or [], seed=0)
+        info = input_info(raw)
+        ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        results, cams = [], {}
+        for name in models:
+            det = self.detectors[name]
+            t0 = time.perf_counter()
+            p = float(det.score([img])[0])
+            ms = round((time.perf_counter() - t0) * 1000, 1)
+            rec = {"request_id": uuid.uuid4().hex, "ts": ts, "model": name, "model_version": det.version,
+                   "p_fake": p, "threshold": thr, "verdict": verdict(p, thr, self.band), "latency_ms": ms,
+                   "steps": steps or [], "source": source, "input": info}
+            self.log.write(rec)
+            results.append(rec)
+            if explain and getattr(det, "can_explain", False):
+                crop, cam, _ = det.explain_raw(img)
+                cams[name] = {"crop": crop, "cam": cam}
+        return {"image": img, "results": results, "cams": cams, "fft": log_fft_spectrum(img, 128),
+                "input": info, "threshold": thr, "band": self.band}
+
+    def stress(self, raw: bytes, models: list[str], family: str, levels: list) -> dict:
+        """P(fake) per model at each damage level (nb 06 conditions), level None = clean."""
+        from .degrade import apply_steps
+        base = self._prep(raw)
+        imgs = [base if lv is None else apply_steps(base, [[family, lv]] if family != "social"
+                                                     else [["resize", 0.75], ["jpeg", lv]], seed=0)
+                for lv in levels]
+        return {"family": family, "levels": levels,
+                "scores": {n: [float(s) for s in self.detectors[n].score(imgs)] for n in models}}

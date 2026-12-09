@@ -75,3 +75,24 @@ def test_service_logs_and_probe(tmp_path):
     log = read_logs(tmp_path / "logs")
     assert len(log) == 3 and {"p_fake", "model_version", "latency_ms"} <= set(log.columns)
     assert "processed" not in log.columns and "gradcam" not in log.columns
+
+
+def test_standin_and_analyze_stress():
+    from src.inference import StandInDetector
+    cfg = load_config()
+    dets = {"resnet50": StandInDetector("resnet50", "resnet50"), "clip": StandInDetector("clip", "clip")}
+    svc = Service(dets, cfg)
+    # smooth gradient + mild noise, so the stand-in score is not saturated
+    yy, xx = np.mgrid[0:240, 0:320]
+    a = np.stack([xx * 0.7, yy * 0.9, (xx + yy) * 0.4], -1) + np.random.default_rng(3).normal(0, 12, (240, 320, 3))
+    buf = io.BytesIO()
+    Image.fromarray(a.clip(0, 255).astype(np.uint8)).save(buf, format="PNG")
+    raw = buf.getvalue()
+    r = svc.analyze(raw, ["resnet50", "clip"], steps=[["jpeg", 50]])
+    assert [x["model"] for x in r["results"]] == ["resnet50", "clip"]
+    assert set(r["cams"]) == {"resnet50"} and r["cams"]["resnet50"]["cam"].shape == (192, 192)
+    assert r["image"].size == (224, 224) and r["fft"].shape == (128, 128)
+    st = svc.stress(raw, ["clip"], "jpeg", [None, 90, 30])
+    s = st["scores"]["clip"]
+    assert len(s) == 3 and s[0] > s[2]  # harsh JPEG removes the detail the stand-in scores
+    assert len(svc.stress(raw, ["clip"], "social", [None, 75])["scores"]["clip"]) == 2
