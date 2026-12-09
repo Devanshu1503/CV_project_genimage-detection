@@ -1,6 +1,6 @@
 # Next steps
 
-Where we are: notebooks 01-04 and 06 have been run, see `docs/FINDINGS.md`. Before starting, read `README.md` (how to run), `docs/DATA.md`
+Where we are: notebooks 01-09 have been run, see `docs/FINDINGS.md`. Before starting, read `README.md` (how to run), `docs/DATA.md`
 (data decisions) and `docs/PROJECT_CONTEXT.md` (code conventions).
 
 ## 0. Finish phase 1
@@ -46,7 +46,7 @@ Where we are: notebooks 01-04 and 06 have been run, see `docs/FINDINGS.md`. Befo
       and set a rule for swapping in a new model (e.g. it has to beat mean unseen AUROC on a fixed benchmark).
 - [x] Optional demo: small Gradio app that loads `best.pt` or the CLIP probe. Done: `app/demo.py`, plus a FastAPI server `app/api.py`.
 - [x] Run notebook 09 on Colab (latency, drift check on saved scores, promotion rule) and fill in its Findings cell, then add the numbers to `docs/MLOPS.md` and FINDINGS.md.
-- [ ] Decide the promotion rule: the deployed CLIP + aug does not pass the clean-data rule (see `docs/MLOPS.md` section 6).
+- [ ] Team to confirm the deployed model: CLIP + aug passes the robustness path of the promotion rule, plain CLIP is 0.005 better on clean images (`docs/MLOPS.md` section 6).
 - [ ] After PR #4 is merged, set `BRANCH = "main"` in the setup cell of notebook 09.
 
 ## 4. Report (80 pts) and presentation (20 pts)

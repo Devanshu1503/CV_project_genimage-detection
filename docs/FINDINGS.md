@@ -198,14 +198,15 @@ SDXL-Turbo vs SD-Turbo, both 1-step distilled diffusion models used as released.
 ## Notebook 09: MLOps checks
 
 - Latency on a T4, raw file in, verdict out (50 test files): ResNet-50 + aug p50 18.8 ms / p95 35.7 ms, with Grad-CAM 40.6 / 53.3 ms. CLIP ViT-L/14 + LR + aug 63.5 / 70.9 ms.
-- Drift monitor (PSI + share called fake) on the nb 06 / 08 damage: CLIP + aug is only flagged on blur 2 and noise 5 / 10. Plain CLIP is flagged on 5 conditions, ResNet-50 on 10 of 13.
+- Drift monitor (PSI + share called fake) on the nb 06 / 08 damage: CLIP + aug is only flagged on blur 2 and noise 5 / 10. Plain CLIP is flagged on 5 conditions, ResNet-50 on 10 of 13. Alarms follow score shifts, not accuracy: ResNet-50 + aug, the weakest on unseen generators, raises only 2.
 - The monitor misses some quality loss: CLIP + aug at JPEG 50 stays ok while mean unseen AUROC drops from 0.834 to 0.738.
 - New generators trigger the monitor without labels: every generator except SD1.5 raises an alert against SD1.4 traffic. The share called fake drops to 0.12 (ADM), 0.13 (BigGAN), 0.15 (VQDM) vs 0.47 on SD1.4.
-- Promotion rule: neither + aug model beats its baseline on clean mean unseen AUROC (CLIP -0.005, CI low -0.011; ResNet -0.017, CI low -0.024). They win under damage instead.
+- That new-generator test is generous (half of the live window are fakes from one generator). In a realistic mix where 5% or 10% of the fakes come from a new generator, the monitor stays ok for every generator (only BigGAN alerts at 10%). Alerts start at 25% for ADM, BigGAN, VQDM and GLIDE and at 50% for Midjourney and Wukong. Small shifts need the canary sets.
+- Promotion rule: neither + aug model beats its baseline on clean mean unseen AUROC (CLIP -0.005, CI low -0.011; ResNet -0.017, CI low -0.024). They win under damage instead. A robustness path was added to the rule after the run (clean drop at most 0.01 and re-upload gain at least 0.02): on the same saved scores CLIP + aug passes it (clean -0.005, re-upload +0.043), ResNet-50 + aug does not (clean -0.017).
 - Gradio demo with a public share link worked, demo predictions were logged (hashes and scores only).
 
 ## Serving checks (local, Forensics Lab)
 
 - The app reproduces the notebook scores: 400 test images (25 real + 25 fake per generator) re-scored from their original files match the saved scores within about 0.001 on average, with 100% the same real/fake call (plain CLIP 99.5%, 2 images sit at 0.5).
-- That only held after fixing a decoder mismatch: conda's Pillow decodes JPEGs with libjpeg 9, Colab's with libjpeg-turbo. Pixels differ by about 1 level and CLIP scores moved by 0.05 on average (3-6% of calls flipped). The app now checks the codec at startup.
+- That only held after fixing a decoder mismatch: conda's Pillow decodes JPEGs with libjpeg 9, Colab's with libjpeg-turbo. Pixels differ by about 1 level and CLIP scores moved by 0.05 on average (2-7% of real/fake calls flipped, depending on the model). The app now checks the codec at startup.
 - Real photos from outside ImageNet: on 40 web yoga photos, real photos called fake at 0.5: ResNet-50 3/40, ResNet-50 + aug 4/40, DINOv2 16/40, CLIP + aug 18/40, CLIP 21/40. The CLIP models, best on new generators, raise many false alarms on real photos that do not look like ImageNet.
