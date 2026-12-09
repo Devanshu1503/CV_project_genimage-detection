@@ -115,7 +115,7 @@ bootstrap:
   n_boot: 1000
   alpha: 0.05
 
-# Problem 2 degradation tests (notebook 06)
+# Problem 1b degradation tests (notebook 06). Key name kept as problem2 so old runs still load
 problem2:
   # name: [[kind, level], ...], applied to real AND fake test images
   conditions:

@@ -40,7 +40,7 @@ Results from our Colab runs. The executed notebooks with all outputs are in [exe
   - val 1000 + 1000 (SD1.4)
   - test 500 + 500 for each of the 8 generators
 
-## Notebook 03: Problem 1 baselines
+## Notebook 03: Problem 1a baselines
 
 All three models are trained on SD1.4 only. The table shows AUROC on each test set.
 
@@ -73,7 +73,7 @@ All three models are trained on SD1.4 only. The table shows AUROC on each test s
 
 - BigGAN AUROC is below 0.5 for ResNet and DINOv2. This is likely because the 128 px BigGAN images get upscaled (blurred) and lack the high-frequency traces the models learned from SD.
 
-## Notebook 04: Grad-CAM and confidence intervals
+## Notebook 04: Grad-CAM and confidence intervals (Problem 1a)
 
 Bootstrap 95% confidence intervals for the notebook 03 AUROCs (1000 resamples, reals and fakes resampled separately).
 
@@ -110,7 +110,7 @@ Bootstrap 95% confidence intervals for the notebook 03 AUROCs (1000 resamples, r
   - But SD1.4 fakes still score 0.66 with that region blanked. Most of the evidence is spread over the whole image, which fits the high-frequency finding from notebook 02.
   - Blanking 20% scattered single pixels instead drops SD1.4 fakes from 0.98 to 0.12. The ResNet is very sensitive to high-frequency disruption.
 
-## Notebook 06: degradation tests
+## Notebook 06: degradation tests (Problem 1b)
 
 We scored the 3 Problem 1 models on 14 versions of the test sets: clean, JPEG quality 95/85/75/60/50, resize 0.5/0.75/1.5 (then back to 224), blur 1/2, noise 5/10, and "social" (resize 0.75 + JPEG 75). Real and fake images get the same damage. No retraining.
 
@@ -137,7 +137,7 @@ We scored the 3 Problem 1 models on 14 versions of the test sets: clean, JPEG qu
 - DINOv2 changes least but starts lowest. Noise is its weak spot.
 - ResNet-50 on BigGAN goes from 0.42 to 0.68 with noise 10. Noise removes the detail that made BigGAN look "extra real" to it.
 
-## Notebook 08: augmentation retraining (Problem 2b)
+## Notebook 08: augmentation retraining (Problem 1b)
 
 We retrained ResNet-50 and the CLIP probe on damaged training images: each train image gets random resize (0.5-1.5x), blur (sigma 0.1-2) and JPEG (quality 60-100), each with 50% chance (idea from Wang et al. 2020). For ResNet the damage is new every time an image is loaded. For CLIP we damage each train image once, extract features, and refit the logistic regression. Val and test stay clean. Noise is not in the training damage, so the noise conditions test damage the models never saw. Then both were scored on the same 14 conditions as notebook 06.
 

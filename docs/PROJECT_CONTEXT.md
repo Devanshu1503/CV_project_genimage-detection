@@ -37,7 +37,7 @@ Then read README.md and docs/FINDINGS.md.
 - Other EDA: brightness KS D = 0.079, BigGAN shows a grid of FFT peaks (GAN upsampling artifacts), SD1.4/SD1.5/Wukong have extra high-frequency energy that survives preprocessing, outliers kept (149 tiny reals, 170 grayscale reals, 17 grayscale Midjourney).
 - Splits: train 4000 + 4000 (SD1.4), val 1000 + 1000 (SD1.4), test 500 + 500 per generator.
 
-### Notebook 03: Problem 1 baselines (done)
+### Notebook 03: Problem 1a baselines (done)
 Problem 1 = cross-generator detection. Train on real vs SD1.4 fakes only, test on all 8 generators.
 
 Three detectors:
@@ -59,41 +59,45 @@ Takeaways:
 - On unseen generators, real-image accuracy stays at 0.93-0.96. The errors are new fakes being called real (ResNet fake accuracy: ADM 0.07, GLIDE 0.10, VQDM 0.11, BigGAN 0.01).
 - BigGAN AUROC is below 0.5 for ResNet and DINOv2, likely because 128 px BigGAN images get upscaled (blurred) and lack the high-frequency traces learned from SD.
 
-### Notebook 04: Grad-CAM + bootstrap CIs (done)
+### Notebook 04: Problem 1a Grad-CAM + bootstrap CIs (done)
 - Bootstrap 95% CIs (1000 resamples) for every AUROC in the table above, plus paired tests between models (`src/stats.py`).
 - Mean unseen: CLIP 0.839 [0.830, 0.848], ResNet-50 0.728 [0.716, 0.738], DINOv2 0.707 [0.696, 0.718]. CLIP's lead over ResNet is significant (+0.111 [0.100, 0.123]). On SD1.4 they are tied.
 - Own Grad-CAM (`src/gradcam.py`, checked against a hand computation in tests). Caught SD-style fakes give one central blob, missed ADM/GLIDE/VQDM/BigGAN fakes show no fake evidence at all.
 - Deletion test: blanking the heatmap region lowers P(fake) ~3x more than a random box, but most evidence is spread over the image (texture / high frequency).
 - Outputs: `results/problem1_extras/`, `figures/problem1_extras/`.
 
-### Notebook 06: Problem 2a degradation tests (done)
+### Notebook 06: Problem 1b degradation tests (done)
 - 14 conditions from `config.yaml > problem2.conditions` (JPEG 95-50, resize 0.5/0.75/1.5 and back, blur, noise, "social" = resize 0.75 + JPEG 75), same damage for real and fake. The 3 Problem 1 models are scored, no retraining.
 - AUROC holds up (SD1.4 stays above 0.89), but at the 0.5 cutoff fakes get called real: ResNet-50 fake accuracy on SD1.4 0.96 -> 0.48 at JPEG 50, 0.13 at noise 10. Real accuracy stays 0.95-1.0.
 - CLIP is still best on unseen generators but its lead shrinks from +0.111 to ~+0.04. ResNet is hurt most by resizing.
 - Code: `src/degrade.py`, `src/robustness.py`. One csv per model x test set x condition in `results/problem2/preds/`, CLIP/DINOv2 features in `features/problem2/`, so later Problem 2 work can reuse them.
 
+### Notebook 05: raw vs processed (done)
+- Same ResNet-50 trained on the raw files (original formats and sizes): AUROC 1.000 on raw SD1.4, 0.887 once format and size are matched. Details in `docs/FINDINGS.md`.
+
+### Notebook 08: Problem 1b augmentation retraining (done)
+- ResNet-50 and CLIP probe retrained with random resize / blur / JPEG (`src/augment.py`), scored on the 14 notebook 06 conditions. Fakes caught at JPEG 50 on SD1.4: 0.48 -> 0.93 (ResNet). Outputs in `results/problem2b/`, `checkpoints/problem2b/`.
+
+### Notebook 07: Problem 2 generation (done)
+- SDXL-Turbo vs SD-Turbo, same 500 ImageNet-class prompts and seeds, processed like the reals. SDXL-Turbo follows prompts better (class top-1 0.876 vs 0.808) and its fakes are harder to catch, SD-Turbo is 2.3x faster. Realism by KID (FID dropped, biased at 500 images). Code: `src/generate.py`, `src/genmetrics.py`.
+
+### Naming
+- Problem 1 = detection: 1a unseen generators (nb 03, 04), 1b damaged images (nb 06, 08). Problem 2 = generation (nb 07).
+- Notebooks 06 and 08 were renamed from `problem2` to `problem1b`. Their Drive folders keep the old names (`results/problem2/`, `results/problem2b/`, ...) so saved runs still load.
+
 ## What is left
 
 Pick one workstream each. Suggested notebook names are there so we don't edit the same files.
 
-1. Raw vs processed (`05_raw_vs_processed.ipynb`)
-   - Train the same ResNet-50 on the RAW subset (`raw_subset/`, original JPEG/PNG and sizes) and test on raw and processed test sets.
-   - Shows how much the JPEG/PNG shortcut inflates results. Expected: near perfect on raw, collapses when fakes are JPEG.
-
-2. Problem 2b: new generator + retraining (`07_sdxl_turbo_generation.ipynb`, `08_problem2_augmentation.ipynb`)
-   - Generate ~500 fakes with SDXL-Turbo (`stabilityai/sdxl-turbo`, diffusers, 1-4 steps, fp16 on a T4) from ImageNet class prompts ("a photo of a {class name}"). Run them through the SAME preprocessing (`image_utils.process_file`). Save prompts, seeds, model version.
-   - Retrain with augmentation (random JPEG q 60-100, random resize, blur), like Wang et al. 2020 (arXiv 1912.11035).
-   - 2 competing models, e.g. ResNet-50 + augmentation vs CLIP probe + augmentation. Same metrics/plots as Problem 1 (`src/evaluate.py`).
-
-3. MLOps (`docs/MLOPS.md`, optional demo)
+1. MLOps (`docs/MLOPS.md`, optional demo)
    - Deployment diagram: upload, same preprocessing (crop, 224, JPEG q96), model server (FastAPI or TorchServe, maybe ONNX), score + threshold, Grad-CAM on request, logging.
    - Maintenance plan: drift monitoring on score distributions, a "new generator" test set as an early warning, retraining triggers, versioning (data manifests + seeds, checkpoints + config), champion/challenger promotion rule.
    - Optional: small Gradio demo using `best.pt` or the CLIP probe.
 
-4. Report + slides: everyone writes their own section. 15 min presentation, everyone presents their part.
+2. Report + slides: everyone writes their own section. 15 min presentation, everyone presents their part.
 
 Open questions for the professor:
-- Does robustness count as a separate second problem? If not, backup Problem 2 = generator attribution (predict which of the 8 generators made an image, same data, 8 classes).
+- Settled: robustness is now part of Problem 1 (1b) and Problem 2 is generation (nb 07).
 - We are 5 people and the rubric says 3-4.
 
 ## Setup (one time)

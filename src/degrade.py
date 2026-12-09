@@ -1,4 +1,4 @@
-"""Image degradations for Problem 2 robustness tests (JPEG, resize, blur, noise)."""
+"""Image degradations for Problem 1b robustness tests (JPEG, resize, blur, noise)."""
 # Refs: Wang et al. 2020, arXiv 1912.11035
 from __future__ import annotations
 
