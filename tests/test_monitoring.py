@@ -52,3 +52,48 @@ def test_promotion():
     assert not promotion_decision(champ, good, RULE, gain_ci_low=-0.002)["promote"]
     worse_seen = {**good, "seen_auroc": 0.95}
     assert not promotion_decision(champ, worse_seen, RULE)["promote"]
+
+
+def test_psi_and_threshold_edge_cases():
+    assert psi(np.full(100, 0.3), np.full(50, 0.3)) < 1e-6          # constant reference, no crash
+    assert psi(np.full(100, 0.3), np.full(50, 0.9)) > 1             # and a shift still shows
+    y = np.r_[np.zeros(10), np.ones(10)]; s = np.linspace(0, 1, 20)
+    assert threshold_at_fpr(y, s, 1.0) <= s[y == 0].min()
+    import pytest
+    with pytest.raises(ValueError):
+        threshold_at_fpr(np.ones(5), np.ones(5))
+
+
+def test_drift_over_time_per_model_refs_and_filters():
+    rng = np.random.default_rng(3)
+    ts = pd.date_range("2026-01-01", periods=400, freq="min")
+    base = {"ts": ts, "p_fake": rng.random(400) * 0.3, "source": "api", "steps": [[]] * 400}
+    log = pd.concat([pd.DataFrame({**base, "model": "a"}), pd.DataFrame({**base, "model": "b"}),
+                     pd.DataFrame({"ts": ts[:300], "model": "a", "p_fake": rng.random(300), "source": "lab", "steps": [[["jpeg", 50]]] * 300}),
+                     pd.DataFrame({"ts": ts[:5], "model": "a", "p_fake": np.nan, "source": "api", "error": 415})], ignore_index=True)
+    refs = {"a": rng.random(2000) * 0.3, "b": rng.random(2000)}
+    out = drift_over_time(log, refs, freq="D", cfg={"min_window": 50}).set_index("model")
+    assert out.loc["a", "n_cur"] == 400 and out.loc["a", "status"] == "ok"   # lab + error rows dropped
+    assert out.loc["b", "status"] == "alert"                                 # b compared with its own reference
+    assert set(drift_over_time(log, {"a": refs["a"]}, freq="D", cfg={"min_window": 50})["model"]) == {"a"}
+
+
+def test_format_mix_is_a_warning_with_config_cutoff():
+    rng = np.random.default_rng(4)
+    ref = rng.random(1000)
+    r = drift_report(ref, rng.random(500), ref_formats=["JPEG"] * 10, cur_formats=["PNG"] * 2 + ["JPEG"] * 8)
+    assert r["format_shift"] == 0.2 and r["status"] == "warn"
+    r = drift_report(ref, rng.random(500), cfg={"format_tv_warn": 0.5}, ref_formats=["JPEG"] * 10, cur_formats=["PNG"] * 2 + ["JPEG"] * 8)
+    assert r["status"] == "ok"
+
+
+def test_promotion_robustness_path():
+    rule = {**RULE, "robust_max_drop_unseen": 0.01, "robust_min_gain_damage": 0.02}
+    cur = {"mean_unseen_auroc": 0.839, "seen_auroc": 0.985, "worst_condition_auroc": 0.719, "damage_auroc": 0.730}
+    cand = {"mean_unseen_auroc": 0.834, "seen_auroc": 0.979, "worst_condition_auroc": 0.737, "damage_auroc": 0.773, "latency_ms": 71}
+    d = promotion_decision(cur, cand, rule, gain_ci_low=-0.011)
+    assert d["promote"] and d["path"] == "robustness" and abs(d["gain_damage"] - 0.043) < 1e-9
+    worse = {**cand, "mean_unseen_auroc": 0.822}                        # clean drop 0.017 > 0.01
+    assert not promotion_decision(cur, worse, rule, gain_ci_low=-0.02)["promote"]
+    better = {**cand, "mean_unseen_auroc": 0.86}
+    assert promotion_decision(cur, better, rule, gain_ci_low=0.01)["path"] == "accuracy"
