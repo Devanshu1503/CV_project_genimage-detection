@@ -72,7 +72,7 @@ Colab uploads Drive writes in the background, and a new session can miss files t
 ```
 configs/config.yaml   all paths, sample sizes and hyperparameters
 src/                  the actual code, the notebooks just call it
-app/                  Gradio demo (demo.py) and FastAPI server (api.py), see docs/MLOPS.md
+app/                  FastAPI server + Forensics Lab UI (api.py, static/), Gradio demo (demo.py), see docs/MLOPS.md
 notebooks/            01-09 (clean, no outputs)
 executed_notebooks/   our Colab runs with outputs
 tests/                pytest, runs locally without the data
@@ -81,7 +81,7 @@ docs/                 DATA.md, FINDINGS.md, NEXT_STEPS.md, PROJECT_CONTEXT.md, M
 
 To run the tests locally: `pip install -r requirements.txt`, then `python -m pytest -q`.
 
-To run the demo locally: `python -m app.demo --project-root /path/to/genimage_project` (the shared Drive folder, for example via Google Drive for Desktop).
+To run the Forensics Lab UI locally: `GENIMAGE_PROJECT_ROOT=/path/to/genimage_project uvicorn app.api:app --port 8000`, then open http://localhost:8000. The project root is the shared Drive folder, for example via Google Drive for Desktop. See [docs/MLOPS.md](docs/MLOPS.md#8-how-to-run).
 
 ## Status
 

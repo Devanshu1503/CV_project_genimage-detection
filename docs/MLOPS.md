@@ -16,7 +16,7 @@ So the service returns a score, a verdict with an "uncertain" band, and a heatma
 ```mermaid
 flowchart LR
     U[User / platform] -->|image upload| API[FastAPI server<br/>app/api.py]
-    U -->|browser| UI[Gradio demo<br/>app/demo.py]
+    U -->|browser| UI[Forensics Lab UI<br/>app/static, served by app/api.py<br/>Gradio demo app/demo.py for Colab]
     API --> PRE
     UI --> PRE
     subgraph SVC[Service, src/inference.py]
@@ -48,10 +48,13 @@ flowchart LR
 | Monitoring | `monitoring.drift_report`, `drift_over_time` | See section 4. |
 | Promotion rule | `monitoring.promotion_decision` | See section 6. |
 
-API (`uvicorn app.api:app`):
+API (`uvicorn app.api:app`, the lab UI is at `/`):
 
-- `GET /health` lists the loaded models and their versions
-- `GET /models`
+- `GET /health` lists the loaded models and their status
+- `GET /api/models` model cards for the UI (role, AUROC from FINDINGS, status, version)
+- `POST /api/analyze` several models on one upload, optional damage steps, returns verdicts, the 224 px model input, Grad-CAM and FFT images
+- `POST /api/stress` P(fake) per model across a JPEG / resize / blur / noise / re-upload sweep
+- `GET /api/samples` fixed gallery of held-out test images (seed 42) for demos
 - `POST /predict?model=clip_aug&explain=true` with a `file` upload. Returns JSON with `p_fake`, `verdict`, `model_version`, `latency_ms`, `input` and an optional `gradcam_png_base64`.
 
 ### Serving choices
@@ -59,7 +62,8 @@ API (`uvicorn app.api:app`):
 - **Real-time vs batch.** Uploads need an answer in about a second, so we serve in real time. Re-scoring old images after a model update can run as a batch job with the same `Service` class.
 - **CPU vs GPU.** ResNet-50 (25M parameters) is fine on CPU. CLIP ViT-L/14 (about 300M parameters in the image encoder) wants a GPU for real traffic. Notebook 09 measures p50/p95 latency of both on a T4. A cheaper setup would run ResNet-50 + aug on CPU first and send only uncertain cases to CLIP.
 - **Packaging.** A Docker image with the repo, `requirements.txt` and the checkpoints pulled from the registry at startup. For more speed: export to ONNX / TorchScript, fp16 on GPU, and batch the requests.
-- **Same code path.** The demo and the API both call `Service.predict`, so what we demo is what we deploy.
+- **Same code path.** The lab UI, the Gradio demo and the API all call `Service`, so what we demo is what we deploy.
+- **Startup.** Models load in a background thread, cheapest first (ResNet, then DINOv2, then CLIP ViT-L, whose backbone is shared by CLIP and CLIP + aug). The UI shows each model's status while it loads.
 
 ## 3. What can go wrong (from our own results)
 
@@ -128,14 +132,27 @@ Local (needs the `genimage_project` folder, for example via Google Drive for Des
 
 ```bash
 pip install -r requirements.txt
-python -m app.demo --project-root "/path/to/genimage_project"
 GENIMAGE_PROJECT_ROOT="/path/to/genimage_project" uvicorn app.api:app --port 8000
-curl -F file=@photo.jpg "http://localhost:8000/predict?explain=false"
 ```
 
-Without checkpoints, `python -m app.demo --allow-untrained --no-log` starts the UI with an untrained ResNet (smoke test only, the scores mean nothing).
+Then open http://localhost:8000 for the Forensics Lab:
 
-Colab: notebook 09 loads the checkpoints from Drive, measures latency, runs the monitoring analysis and starts the demo with a public `gradio.live` link.
+- **Model cards (left):** switch any of the 5 trained models on or off. Each card shows its test AUROC from FINDINGS and its load status.
+- **Verdicts:** P(fake) gauge, verdict and latency per model, plus a consensus banner and ground truth for test samples.
+- **Viewer:** the original, the exact 224 px model input, a Grad-CAM overlay with an opacity slider (ResNet models), and the FFT spectrum (EDA finding from nb 02).
+- **"Would it survive social media?":** P(fake) across JPEG / resize / blur / noise / re-upload damage for every selected model, with the level where each model flips. Click a point to re-score that damaged version.
+- **"Beat the model":** guess on held-out test samples before the reveal, with a scoreboard of you against each model.
+
+Other entry points:
+
+```bash
+curl -F file=@photo.jpg "http://localhost:8000/predict?explain=false"
+python -m app.demo --project-root "/path/to/genimage_project"
+```
+
+Without checkpoints, `GENIMAGE_ALLOW_UNTRAINED=1` starts everything with **stand-in** scorers (image sharpness, not trained models). The UI marks them with a warning, so only use them to check the interface.
+
+Colab: notebook 09 loads the checkpoints from Drive, measures latency, runs the monitoring analysis and starts the Gradio demo with a public `gradio.live` link.
 
 ## References
 
