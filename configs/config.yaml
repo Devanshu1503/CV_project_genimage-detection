@@ -151,13 +151,14 @@ generation:
 mlops:
   # checkpoint paths are relative to project_root
   # card = numbers shown in the UI, from docs/FINDINGS.md (test AUROC, null = not reported)
+  # problem 1 = Problem 1a (nb 03), problem 2 = Problem 1b + aug (nb 08); roles as on the slides / nb 08
   models:
     resnet50:
       kind: resnet50
       ckpt: checkpoints/resnet50/best.pt
       label: "ResNet-50"
       problem: 1
-      role: champion
+      role: starting champion
       blurb: "fine-tuned, ImageNet weights"
       card: {seen_auroc: 0.991, unseen_auroc: 0.728, social_unseen_auroc: 0.681}
     clip:
@@ -165,7 +166,7 @@ mlops:
       ckpt: checkpoints/linear_probe_clip.joblib
       label: "CLIP ViT-L/14"
       problem: 1
-      role: challenger
+      role: challenger, then new champion
       blurb: "frozen + logistic regression"
       card: {seen_auroc: 0.985, unseen_auroc: 0.839, social_unseen_auroc: 0.730}
     dinov2:
@@ -192,7 +193,8 @@ mlops:
       role: challenger
       blurb: "probe refit on damaged images"
       card: {seen_auroc: null, unseen_auroc: 0.834, social_unseen_auroc: 0.773}
-  champion: clip_aug           # deployed model: best mean unseen AUROC under damage (nb 08)
+  champion: clip_aug           # DEPLOYED model (proposal), not the Problem 1a/1b champion label: damage-trained
+                               # version of the Problem 1a champion CLIP, best mean unseen AUROC under damage (nb 08)
   explainer: resnet50_aug      # Grad-CAM only works on the ResNet
   threshold: 0.5
   uncertain_band: 0.1          # |p - threshold| < band -> "uncertain"

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Deepfake Forensics Lab · GenImage</title>
-  <link rel="stylesheet" href="/static/style.css?v=3">
+  <link rel="stylesheet" href="/static/style.css?v=4">
 </head>
 <body>
 <aside id="sidebar">
@@ -18,9 +18,9 @@
 
   <div class="side-section">
     <div class="side-head"><span>Models</span><button id="sel-all" class="link">all</button></div>
-    <div class="group-title">Problem 1 · trained on SD1.4</div>
+    <div class="group-title">Problem 1a · trained on SD1.4</div>
     <div id="models-p1" class="model-list"></div>
-    <div class="group-title">Problem 2 · + augmentation</div>
+    <div class="group-title">Problem 1b · + augmentation</div>
     <div id="models-p2" class="model-list"></div>
   </div>
 
@@ -119,7 +119,7 @@
       <div class="stress-head">
         <div>
           <h2>Would it survive social media?</h2>
-          <div class="sub">Same image, damaged step by step (Problem 2). Click a point to inspect it.</div>
+          <div class="sub">Same image, damaged step by step (Problem 1b). Click a point to inspect it.</div>
         </div>
         <div class="seg" id="stress-tabs">
           <button data-f="jpeg" class="on">JPEG</button>
@@ -147,6 +147,6 @@
 </main>
 
 <div id="toast" class="toast hidden"></div>
-<script src="/static/app.js?v=3"></script>
+<script src="/static/app.js?v=4"></script>
 </body>
 </html>
