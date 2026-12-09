@@ -133,3 +133,16 @@ problem2:
     noise5: [[noise, 5]]         # std in 0-255 units
     noise10: [[noise, 10]]
     social: [[resize, 0.75], [jpeg, 75]]   # rough "re-uploaded" image
+
+# Problem 2: text-to-image generation (notebook 07)
+generation:
+  n_images: 500                # prompts, same prompts + seeds for every generator
+  prompt_template: "a photo of a {}"
+  batch_size: 4
+  n_real_ref: 1000             # real test photos used as the FID/KID reference
+  speed_test_n: 20             # images timed at batch 1 after 2 warm-ups
+  clip_model: openai/clip-vit-large-patch14
+  folder: problem2_generation  # under genimage_project/
+  models:                      # name: settings (both are 1-step distilled models, run in fp16 on a T4)
+    SDXL-Turbo: {id: stabilityai/sdxl-turbo, steps: 1, guidance: 0.0, size: 512}
+    SD-Turbo: {id: stabilityai/sd-turbo, steps: 1, guidance: 0.0, size: 512}
