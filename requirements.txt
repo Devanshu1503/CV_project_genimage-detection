@@ -5,7 +5,7 @@
 numpy>=1.24
 pandas>=2.0
 pyyaml>=6.0
-pillow>=10.0
+pillow>=10.0           # PyPI wheel: bundles libjpeg-turbo like Colab. Conda's Pillow (libjpeg 9) shifts CLIP scores ~0.05
 scipy>=1.10
 scikit-learn>=1.3
 matplotlib>=3.7
@@ -14,4 +14,9 @@ tqdm>=4.65
 torch>=2.1
 torchvision>=0.16
 transformers>=4.40
+# serving / demo (app/, docs/MLOPS.md)
+gradio>=4.0
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
 pytest>=7.0

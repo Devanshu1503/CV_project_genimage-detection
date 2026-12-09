@@ -15,3 +15,6 @@ diffusers
 accelerate
 torchmetrics
 torch-fidelity
+
+# MLOps (nb 09): Gradio demo
+gradio

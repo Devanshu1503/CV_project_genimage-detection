@@ -100,7 +100,7 @@ training:
     max_iter: 5000
 
 evaluation:
-  threshold: 0.5
+  threshold: 0.5               # CLIP + aug at 0.5: 6.7% of real SD1.4 val photos called fake, 93% of SD1.4 test fakes caught
 
 # Problem 1 extras (notebook 04)
 gradcam:
@@ -146,3 +146,85 @@ generation:
   models:                      # name: settings (both are 1-step distilled models, run in fp16 on a T4)
     SDXL-Turbo: {id: stabilityai/sdxl-turbo, steps: 1, guidance: 0.0, size: 512}
     SD-Turbo: {id: stabilityai/sd-turbo, steps: 1, guidance: 0.0, size: 512}
+
+# MLOps: serving, logging, monitoring (src/inference.py, src/monitoring.py, app/)
+mlops:
+  # checkpoint paths are relative to project_root
+  # card = numbers shown in the UI, from docs/FINDINGS.md (test AUROC, null = not reported)
+  # problem: 1a = cross-generator detection (nb 03), 1b = damaged images + augmentation (nb 06 / 08)
+  # role: champion / challenger labels as on the slides (1a) and in nb 08 (1b)
+  models:
+    resnet50:
+      kind: resnet50
+      ckpt: checkpoints/resnet50/best.pt
+      label: "ResNet-50"
+      problem: 1a
+      role: starting champion
+      blurb: "fine-tuned, ImageNet weights"
+      card: {seen_auroc: 0.991, unseen_auroc: 0.728, social_unseen_auroc: 0.681}
+    clip:
+      kind: clip
+      ckpt: checkpoints/linear_probe_clip.joblib
+      label: "CLIP ViT-L/14"
+      problem: 1a
+      role: challenger, then new champion
+      blurb: "frozen + logistic regression"
+      card: {seen_auroc: 0.985, unseen_auroc: 0.839, social_unseen_auroc: 0.730}
+    dinov2:
+      kind: dinov2
+      ckpt: checkpoints/linear_probe_dinov2.joblib
+      label: "DINOv2 ViT-B/14"
+      problem: 1a
+      role: challenger
+      blurb: "frozen + logistic regression"
+      card: {seen_auroc: 0.935, unseen_auroc: 0.707, social_unseen_auroc: 0.681}
+    resnet50_aug:
+      kind: resnet50
+      ckpt: checkpoints/problem2b/resnet50_aug/best.pt
+      label: "ResNet-50 + aug"
+      problem: 1b
+      role: champion
+      blurb: "retrained on JPEG / resize / blur"
+      card: {seen_auroc: null, unseen_auroc: 0.711, social_unseen_auroc: 0.702}
+    clip_aug:
+      kind: clip
+      ckpt: checkpoints/problem2b/linear_probe_clip_aug.joblib
+      label: "CLIP ViT-L/14 + aug"
+      problem: 1b
+      role: challenger
+      blurb: "probe refit on damaged images"
+      card: {seen_auroc: null, unseen_auroc: 0.834, social_unseen_auroc: 0.773}
+  # the model the service answers with (a proposal for the team to confirm), separate from the
+  # champion / challenger labels above: damage-trained version of the Problem 1a champion CLIP,
+  # passes the robustness path of the promotion rule (see docs/MLOPS.md section 6)
+  deployed: clip_aug
+  explainer: resnet50_aug      # Grad-CAM only works on the ResNet
+  threshold: 0.5
+  uncertain_band: 0.1          # |p - threshold| < band -> "uncertain"
+  log_dir: logs/mlops          # relative to project_root, jsonl per day
+  # lab UI stress test grids (null = clean), finer than the nb 06 conditions
+  stress:
+    jpeg: [null, 95, 90, 85, 80, 75, 70, 60, 50, 40, 30]
+    resize: [0.25, 0.4, 0.5, 0.6, 0.75, null, 1.25, 1.5, 2.0]
+    blur: [null, 0.5, 1.0, 1.5, 2.0, 3.0]
+    noise: [null, 2, 5, 8, 10, 15, 20]
+    social: [null, 95, 85, 75, 60, 50]    # resize 0.75 then JPEG at this quality
+  samples_per_cell: 3          # lab gallery: test images per (generator, real/fake)
+  drift:
+    bins: 10                   # quantile bins of the reference scores
+    psi_warn: 0.1
+    psi_alert: 0.25
+    fake_rate_tol: 0.10        # abs change in share called fake
+    min_window: 200            # fewer predictions -> no verdict
+    format_tv_warn: 0.2        # input format mix (JPEG/PNG/WEBP) total variation distance -> warn
+  # a candidate replaces the deployed model if every check of ONE path passes
+  promotion:
+    # accuracy path: better on new generators
+    min_gain_unseen: 0.01      # candidate mean unseen AUROC gain, CI low bound must be > 0
+    # robustness path: about as good on clean images, clearly better on re-uploaded ones
+    robust_max_drop_unseen: 0.01   # allowed clean mean unseen AUROC drop
+    robust_min_gain_damage: 0.02   # mean unseen AUROC gain under the 'social' re-upload condition
+    # both paths
+    max_drop_seen: 0.01        # allowed SD1.4 AUROC drop
+    max_drop_worst_condition: 0.02
+    max_latency_ms: 500        # p95
