@@ -4,9 +4,12 @@ UChicago MSADS, Advanced Computer Vision (ADSP 31023), team project.
 
 ## What this is
 
-We want to know if a fake-image detector trained on one generator still works on generators it has never seen. We train on Stable Diffusion 1.4 images only and test on all 8 generators in GenImage. We compare a fine-tuned ResNet-50 against frozen CLIP and DINOv2 features with a linear classifier on top, using AUROC per generator.
+Problem 1 is detection: is an image real or AI-generated?
 
-Problem 2 is about generation: two text-to-image models (SDXL-Turbo vs SD-Turbo) make fakes from the same prompts, compared on realism (KID), prompt match (CLIP), speed, and whether the Problem 1 detectors catch them. We also test how robust the Problem 1 detectors are to JPEG compression, resizing, blur and noise (notebooks 06 and 08).
+- 1a, unseen generators: we train on Stable Diffusion 1.4 images only and test on all 8 generators in GenImage. We compare a fine-tuned ResNet-50 against frozen CLIP and DINOv2 features with a linear classifier on top, using AUROC per generator.
+- 1b, damaged images: we test the same detectors on JPEG-compressed, resized, blurred and noisy images, then retrain them with augmentation.
+
+Problem 2 is generation: two text-to-image models (SDXL-Turbo vs SD-Turbo) make fakes from the same prompts, compared on realism (KID), prompt match (CLIP), speed, and whether the Problem 1 detectors catch them.
 
 ## Data and why we sample it
 
@@ -45,8 +48,10 @@ Paths are in [configs/config.yaml](configs/config.yaml) if your shortcuts have o
 | [02_eda_and_preprocess](notebooks/02_eda_and_preprocess.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Devanshu1503/CV_project_genimage-detection/blob/main/notebooks/02_eda_and_preprocess.ipynb) | CPU | EDA, bias checks, preprocessing, train/val/test split |
 | [03_problem1_baselines](notebooks/03_problem1_baselines.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Devanshu1503/CV_project_genimage-detection/blob/main/notebooks/03_problem1_baselines.ipynb) | T4 GPU | CLIP and DINOv2 linear probes vs ResNet-50, results per generator |
 | [04_problem1_gradcam](notebooks/04_problem1_gradcam.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Devanshu1503/CV_project_genimage-detection/blob/main/notebooks/04_problem1_gradcam.ipynb) | T4 GPU | Grad-CAM heatmaps for the ResNet-50, bootstrap confidence intervals for the Problem 1 AUROCs |
-| [06_problem2_degradation](notebooks/06_problem2_degradation.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Devanshu1503/CV_project_genimage-detection/blob/main/notebooks/06_problem2_degradation.ipynb) | T4 GPU | scores the 3 Problem 1 models on JPEG-compressed, resized, blurred and noisy test images |
+| [05_raw_vs_processed](notebooks/05_raw_vs_processed.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Devanshu1503/CV_project_genimage-detection/blob/main/notebooks/05_raw_vs_processed.ipynb) | T4 GPU | trains the same ResNet-50 on the raw files (original formats and sizes) and tests it on raw and processed images |
+| [06_problem1b_degradation](notebooks/06_problem1b_degradation.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Devanshu1503/CV_project_genimage-detection/blob/main/notebooks/06_problem1b_degradation.ipynb) | T4 GPU | scores the 3 Problem 1 models on JPEG-compressed, resized, blurred and noisy test images |
 | [07_problem2_generation](notebooks/07_problem2_generation.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Devanshu1503/CV_project_genimage-detection/blob/main/notebooks/07_problem2_generation.ipynb) | T4 GPU | makes 500 images each with SDXL-Turbo and SD-Turbo, compares realism, prompt match, speed and detectability |
+| [08_problem1b_augmentation](notebooks/08_problem1b_augmentation.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Devanshu1503/CV_project_genimage-detection/blob/main/notebooks/08_problem1b_augmentation.ipynb) | T4 GPU | retrains ResNet-50 and the CLIP probe on JPEG / resized / blurred images and reruns the damage tests |
 
 For notebooks 03-08, pick Runtime > Change runtime type > T4 GPU first.
 
@@ -77,12 +82,16 @@ To run the tests locally: `pip install -r requirements.txt`, then `python -m pyt
 ## Status
 
 - Notebook 01 (dataset) and notebook 02 (EDA + preprocessing) are done.
-- Notebook 03 (Problem 1 baselines) is done. Mean AUROC on the 7 unseen generators: CLIP + LR 0.839, ResNet-50 0.728, DINOv2 + LR 0.707.
-- Notebook 04 (Grad-CAM + confidence intervals) is done. CLIP's lead on unseen generators is significant (+0.111, 95% CI [0.100, 0.123]).
-- Notebook 06 (degradation tests) is done. AUROC holds up, but at the 0.5 cutoff a JPEG 50 re-save drops ResNet-50's fake accuracy on SD1.4 from 0.96 to 0.48.
-- All results are in [docs/FINDINGS.md](docs/FINDINGS.md).
+- Notebook 03 (Problem 1a baselines) is done. Mean AUROC on the 7 unseen generators: CLIP + LR 0.839, ResNet-50 0.728, DINOv2 + LR 0.707.
+- Notebook 04 (Problem 1a, Grad-CAM + confidence intervals) is done. CLIP's lead on unseen generators is significant (+0.111, 95% CI [0.100, 0.123]).
+- Notebook 05 (raw vs processed) is done. Trained on the raw files the ResNet-50 scores AUROC 1.000 on SD1.4, but only 0.887 once format and size are matched.
+- Notebook 06 (Problem 1b, degradation tests) is done. AUROC holds up, but at the 0.5 cutoff a JPEG 50 re-save drops ResNet-50's fake accuracy on SD1.4 from 0.96 to 0.48.
 - Notebook 07 (Problem 2, generation) is done. SDXL-Turbo follows prompts better (CLIP class top-1 0.876 vs 0.808) and its fakes are harder to catch, SD-Turbo is 2.3x faster with similar realism (KID).
+- Notebook 08 (Problem 1b, augmentation retraining) is done. ResNet-50 + augmentation catches 0.93 of SD1.4 fakes at JPEG 50 (0.48 before) and 0.91 with blur (0.26 before).
+- All results are in [docs/FINDINGS.md](docs/FINDINGS.md).
 - Next up: the MLOps part. See [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
+
+Notebooks 06 and 08 were called problem2 before Problem 2 became generation. Their Drive output folders keep the old names (`results/problem2/`, `results/problem2b/`, `checkpoints/problem2b/`, `features/problem2/`, `features/problem2b/`) so the saved runs still load.
 
 ## Team
 

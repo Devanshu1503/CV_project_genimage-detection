@@ -1,4 +1,4 @@
-"""Problem 2 scoring loops: every model x test set x degradation, cached so reruns skip finished work."""
+"""Problem 1b scoring loops: every model x test set x degradation, cached so reruns skip finished work."""
 from __future__ import annotations
 
 import re

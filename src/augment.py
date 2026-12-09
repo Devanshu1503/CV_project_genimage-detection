@@ -1,4 +1,4 @@
-"""Random training damage for Problem 2b (resize / blur / JPEG), moved out of notebook 08."""
+"""Random training damage for Problem 1b (resize / blur / JPEG), moved out of notebook 08."""
 # Refs: Wang et al. 2020, arXiv 1912.11035
 from __future__ import annotations
 
