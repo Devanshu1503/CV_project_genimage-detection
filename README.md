@@ -6,7 +6,7 @@ UChicago MSADS, Advanced Computer Vision (ADSP 31023), team project.
 
 We want to know if a fake-image detector trained on one generator still works on generators it has never seen. We train on Stable Diffusion 1.4 images only and test on all 8 generators in GenImage. We compare a fine-tuned ResNet-50 against frozen CLIP and DINOv2 features with a linear classifier on top, using AUROC per generator.
 
-Problem 2 is about generation: two text-to-image models (SDXL-Turbo vs SD-Turbo) make fakes from the same prompts, compared on realism (FID/KID), prompt match (CLIP), speed, and whether the Problem 1 detectors catch them. We also test how robust the Problem 1 detectors are to JPEG compression, resizing, blur and noise (notebooks 06 and 08).
+Problem 2 is about generation: two text-to-image models (SDXL-Turbo vs SD-Turbo) make fakes from the same prompts, compared on realism (KID), prompt match (CLIP), speed, and whether the Problem 1 detectors catch them. We also test how robust the Problem 1 detectors are to JPEG compression, resizing, blur and noise (notebooks 06 and 08).
 
 ## Data and why we sample it
 
@@ -81,8 +81,8 @@ To run the tests locally: `pip install -r requirements.txt`, then `python -m pyt
 - Notebook 04 (Grad-CAM + confidence intervals) is done. CLIP's lead on unseen generators is significant (+0.111, 95% CI [0.100, 0.123]).
 - Notebook 06 (degradation tests) is done. AUROC holds up, but at the 0.5 cutoff a JPEG 50 re-save drops ResNet-50's fake accuracy on SD1.4 from 0.96 to 0.48.
 - All results are in [docs/FINDINGS.md](docs/FINDINGS.md).
-- Notebook 07 (Problem 2, generation) is written and tested on mock data, not run on Colab yet.
-- Next up: run notebook 07 and the MLOps part. See [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
+- Notebook 07 (Problem 2, generation) is done. SDXL-Turbo follows prompts better (CLIP class top-1 0.876 vs 0.808) and its fakes are harder to catch, SD-Turbo is 2.3x faster with similar realism (KID).
+- Next up: the MLOps part. See [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
 
 ## Team
 
