@@ -179,3 +179,18 @@ We retrained ResNet-50 and the CLIP probe on damaged training images: each train
 *   BigGAN (128 px) is the weak case for the raw model on the raw test set (AUROC about 0.68, vs about 0.89 for the processed model). The processed model is below chance on processed BigGAN (about 0.43). This fits a size effect, but we have not tested it.
 *   Takeaway: raw SD1.4 results (AUROC 1.000) overstate the detector, since the same model gets 0.887 once the format and size differences are removed. In our run most of the loss came from the crop and resize step, not from the PNG vs JPEG label.
 *   Caveats: one training run per model, so the unseen-generator differences of about 0.04 have not been checked across seeds. Raw BigGAN images are zero-padded by the center crop. Processing also changes how the fakes are resampled, so "size" here means the whole crop and resize step.
+
+## Notebook 07: image generation (Problem 2)
+
+SDXL-Turbo vs SD-Turbo, both 1-step distilled diffusion models used as released. Same 500 ImageNet-class prompts ("a photo of a {class}") and seeds for both, images processed like the reals (crop, 224, JPEG q96), compared against 1000 real test photos.
+
+- Generation: 500 images per model from the same 500 prompts and seeds, 0 flat/black images, all 512 px.
+- Speed and memory (T4, fp16, 1 step, batch 1): SD-Turbo 0.32 s/image and 3.0 GB, SDXL-Turbo 0.73 s/image and 7.5 GB. SD-Turbo is 2.3x faster with 40% of the memory.
+- Realism (KID x1000 vs 1000 real test photos, lower = more real): SD-Turbo 5.3 ± 1.6, SDXL-Turbo 8.2 ± 2.4, real vs real 0.0 ± 0.6. SD-Turbo is slightly closer to the real photos, but the error bars overlap, so realism is roughly a tie. One untested guess: SDXL-Turbo images look polished and stock-photo like, while ImageNet photos are everyday amateur shots.
+- FID is not usable here: real vs real came out at 111, worse than both generators (96). FID is biased at 500 images and the floor used different sample sizes (500 vs 500 instead of 1000 vs 500), so we report KID instead.
+- Prompt match: SDXL-Turbo is better on every measure. CLIP score 28.5 vs 27.5, class top-1 0.876 vs 0.808, top-5 0.988 vs 0.958. Paired differences (same prompts): +1.0 [0.8, 1.2], +0.068 [0.034, 0.104], +0.030 [0.014, 0.048], all significant.
+- Worst prompt matches: SDXL-Turbo's misses are near misses (patas -> dhole, ladle -> wooden spoon). SD-Turbo's misses are the wrong object or a painting-like image (slot -> tobacco shop, admiral butterfly -> mud turtle).
+- Detectability: both are easy for the Problem 1 detectors (AUROC 0.94-0.98), much easier than ADM, GLIDE, VQDM or BigGAN. Both Turbo models come from the Stable Diffusion family, so the SD fingerprint learned in Problem 1 still works.
+- But SDXL-Turbo fakes get through more often: ResNet-50 catches 0.70 [0.66, 0.74] vs 0.81 [0.78, 0.84] for SD-Turbo (no overlap). CLIP probe catches 0.89 [0.86, 0.91] vs 0.94 [0.91, 0.96].
+- Champion: SDXL-Turbo, for better prompt following and fakes that are harder to catch. Challenger: SD-Turbo, 2x faster, a third of the memory, similar realism.
+- Caveats: one run, 500 images per model, no human ratings. CLIP is used both to score prompt match and as one of the detectors, so CLIP-based numbers can favour images CLIP likes.
