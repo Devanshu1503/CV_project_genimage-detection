@@ -12,7 +12,7 @@ from pathlib import Path
 import matplotlib
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 
@@ -27,7 +27,10 @@ svc = Service(hub.detectors, cfg, PredictionLog(None if os.environ.get("GENIMAGE
                                                 else ROOT / M["log_dir"]))
 STATIC = Path(__file__).parent / "static"
 MAX_BYTES = 20 * 1024 * 1024
-app = FastAPI(title="GenImage fake detector", version="0.2")
+# allowed damage for /api/analyze: kind -> (min, max) level, max 4 steps (keeps a resize from blowing up memory)
+STEP_LIMITS = {"jpeg": (1, 100), "resize": (0.1, 4.0), "blur": (0.0, 10.0), "noise": (0.0, 50.0)}
+MAX_STEPS = 4
+app = FastAPI(title="GenImage fake detector", version="0.3")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
@@ -63,15 +66,37 @@ def _fft_rgb(spec) -> np.ndarray | None:
             ).round().astype(np.uint8)
 
 
-async def _read(file: UploadFile) -> bytes:
-    raw = await file.read()
+def _fail(status: int, detail: str, source: str, raw: bytes | None = None):
+    svc.log_error(status, detail, source, raw)
+    raise HTTPException(status, detail)
+
+
+def _read(file: UploadFile, source: str) -> bytes:
+    raw = file.file.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
-        raise HTTPException(413, "image larger than 20 MB")
+        _fail(413, "image larger than 20 MB", source)
     try:
         Image.open(io.BytesIO(raw)).verify()
     except Exception:
-        raise HTTPException(415, "not an image")
+        _fail(415, "not an image", source, raw)
     return raw
+
+
+def _parse_steps(steps: str) -> list:
+    """Validate the damage steps sent by the lab, e.g. [["resize", 0.75], ["jpeg", 75]]."""
+    try:
+        val = json.loads(steps or "[]")
+    except ValueError:
+        _fail(400, "steps must be JSON, e.g. [[\"jpeg\", 75]]", "lab")
+    ok = isinstance(val, list) and len(val) <= MAX_STEPS
+    for st in val if ok else []:
+        ok = (isinstance(st, list) and len(st) == 2 and st[0] in STEP_LIMITS
+              and isinstance(st[1], (int, float)) and STEP_LIMITS[st[0]][0] <= st[1] <= STEP_LIMITS[st[0]][1])
+        if not ok:
+            break
+    if not ok:
+        _fail(400, f"steps: up to {MAX_STEPS} of [kind, level] with kind/level in {STEP_LIMITS}", "lab")
+    return val
 
 
 def _ready(models: str | None) -> list[str]:
@@ -82,6 +107,10 @@ def _ready(models: str | None) -> list[str]:
     return names
 
 
+def _deployed_ready() -> bool:
+    return M["deployed"] in hub.detectors
+
+
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
@@ -89,7 +118,12 @@ def index():
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "device": hub.device, "models": hub.status, "jpeg": jpeg_backend()}
+    """200 once the deployed model can answer, 503 before (or if it failed to load)."""
+    ready = _deployed_ready()
+    body = {"status": "ok" if ready else "loading" if hub.status.get(M["deployed"]) in {"queued", "loading"} else "degraded",
+            "ready": ready, "deployed": M["deployed"], "device": hub.device, "models": hub.status,
+            "jpeg": jpeg_backend(), **svc.run}
+    return JSONResponse(body, status_code=200 if ready else 503)
 
 
 @app.get("/api/models")
@@ -101,15 +135,17 @@ def models():
                     "role": m.get("role"), "blurb": m.get("blurb"), "card": m.get("card", {}),
                     "status": hub.status.get(n, "not configured"), "error": hub.errors.get(n),
                     "version": getattr(d, "version", None), "can_explain": bool(getattr(d, "can_explain", False)),
-                    "deployed": n == M["champion"]})
+                    "deployed": n == M["deployed"]})
     return {"device": hub.device, "threshold": M["threshold"], "band": M["uncertain_band"], "jpeg": jpeg_backend(), "models": out}
 
 
+# plain `def` endpoints: FastAPI runs them in a thread pool, so GPU work does not block /health
 @app.post("/api/analyze")
-async def analyze(file: UploadFile = File(...), models: str | None = Form(None), steps: str = Form("[]"),
-                  threshold: float | None = Form(None)):
-    raw = await _read(file)
-    r = svc.analyze(raw, _ready(models), json.loads(steps), threshold, explain=True, source="lab")
+def analyze(file: UploadFile = File(...), models: str | None = Form(None), steps: str = Form("[]"),
+            threshold: float | None = Form(None, ge=0, le=1)):
+    st = _parse_steps(steps)
+    raw = _read(file, "lab")
+    r = svc.analyze(raw, _ready(models), st, threshold, explain=True, source="lab")
     fft = _fft_rgb(r["fft"])
     return {"model_input": _data_url(r["image"], quality=95),
             "fft": _data_url(fft, "PNG") if fft is not None else None,
@@ -119,10 +155,10 @@ async def analyze(file: UploadFile = File(...), models: str | None = Form(None),
 
 
 @app.post("/api/stress")
-async def stress(file: UploadFile = File(...), models: str | None = Form(None), family: str = Form("jpeg")):
+def stress(file: UploadFile = File(...), models: str | None = Form(None), family: str = Form("jpeg")):
     if family not in M["stress"]:
         raise HTTPException(400, f"family must be one of {list(M['stress'])}")
-    raw = await _read(file)
+    raw = _read(file, "lab")
     return svc.stress(raw, _ready(models), family, M["stress"][family])
 
 
@@ -165,16 +201,19 @@ def sample_file(id: str = Query(...), kind: str = Query("thumb")):  # ids contai
 
 
 @app.post("/predict")
-async def predict(file: UploadFile = File(...), model: str | None = Query(None),
-                  threshold: float | None = Query(None, ge=0, le=1), explain: bool = False):
-    name = model or (M["champion"] if M["champion"] in hub.detectors else next(iter(hub.detectors), None))
+def predict(file: UploadFile = File(...), model: str | None = Query(None),
+            threshold: float | None = Query(None, ge=0, le=1), explain: bool = False):
+    """Score one upload with the deployed model (or ?model=). Never falls back to another model."""
+    name = model or M["deployed"]
+    if name not in M["models"]:
+        _fail(404, f"unknown model {name}, configured: {list(M['models'])}", "api")
     if name not in hub.detectors:
-        raise HTTPException(404, f"unknown or not loaded model {name}, have {list(hub.detectors)}")
-    raw = await _read(file)
+        _fail(503, f"model {name} not ready (status {hub.status.get(name, 'not configured')})", "api")
+    raw = _read(file, "api")
     try:
         r = svc.predict(raw, name, threshold, explain=explain, source="api")
     except UnidentifiedImageError:
-        raise HTTPException(415, "not an image")
+        _fail(415, "not an image", "api", raw)
     r.pop("processed")
     if "gradcam" in r:
         r["gradcam_png_base64"] = _data_url(r.pop("gradcam"), "PNG").split(",", 1)[1]

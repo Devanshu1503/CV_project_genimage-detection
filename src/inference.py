@@ -224,6 +224,20 @@ def read_logs(log_dir: str | Path):
     return df
 
 
+def run_info(cfg: dict) -> dict:
+    """What a log line needs to be traced back: hash of the serving config and the git commit."""
+    import subprocess
+    from .config import REPO_ROOT
+    keep = {k: cfg.get(k) for k in ["preprocess", "mlops"]}
+    sha = hashlib.sha256(json.dumps(keep, sort_keys=True, default=str).encode()).hexdigest()[:12]
+    try:
+        commit = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "--short", "HEAD"],
+                                capture_output=True, text=True, timeout=5).stdout.strip() or None
+    except Exception:
+        commit = None
+    return {"config_sha": sha, "code": commit}
+
+
 class Service:
     """What the demo and the API call: preprocess -> score -> verdict -> log."""
 
@@ -233,6 +247,15 @@ class Service:
         self.threshold = cfg["mlops"]["threshold"]
         self.band = cfg["mlops"]["uncertain_band"]
         self.log = log or PredictionLog(None)
+        self.run = run_info(cfg)  # config hash + git commit, written into every log line
+
+    def log_error(self, status: int, detail: str, source: str = "api", raw: bytes | None = None) -> None:
+        """Failed requests go into the same log, so error rate can be monitored."""
+        rec = {"request_id": uuid.uuid4().hex, "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               "error": int(status), "detail": detail[:200], "source": source, **self.run}
+        if raw is not None:
+            rec["input"] = {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
+        self.log.write(rec)
 
     def predict(self, raw: bytes, model: str, threshold: float | None = None, explain: bool = False,
                 source: str = "api") -> dict:
@@ -244,17 +267,18 @@ class Service:
         p = float(det.score([img])[0])
         out = {"request_id": uuid.uuid4().hex, "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                "model": det.name, "model_version": det.version, "p_fake": p, "threshold": thr,
-               "verdict": verdict(p, thr, self.band), "source": source}
-        out["latency_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+               "verdict": verdict(p, thr, self.band), "source": source, **self.run}
+        out["latency_ms"] = round((time.perf_counter() - t0) * 1000, 1)  # decode + preprocess + score
         out["input"] = input_info(raw)
-        self.log.write(out)
-        out["processed"] = img
+        extra = {}
         if explain:
             exp = self.detectors.get(self.cfg["mlops"]["explainer"], det)
             if getattr(exp, "can_explain", False):
-                out["gradcam"], out["gradcam_p_fake"] = exp.explain(img)
-                out["gradcam_model"] = exp.name
-        return out
+                extra["gradcam"], extra["gradcam_p_fake"] = exp.explain(img)
+                extra["gradcam_model"] = exp.name
+        out["latency_total_ms"] = round((time.perf_counter() - t0) * 1000, 1)  # incl. Grad-CAM
+        self.log.write(out)
+        return {**out, **extra, "processed": img}
 
     def _prep(self, raw: bytes) -> Image.Image:
         return preprocess_upload(Image.open(io.BytesIO(raw)), self.pp["image_size"], self.pp["jpeg_quality"],
@@ -277,7 +301,7 @@ class Service:
             ms = round((time.perf_counter() - t0) * 1000, 1)
             rec = {"request_id": uuid.uuid4().hex, "ts": ts, "model": name, "model_version": det.version,
                    "p_fake": p, "threshold": thr, "verdict": verdict(p, thr, self.band), "latency_ms": ms,
-                   "steps": steps or [], "source": source, "input": info}
+                   "steps": steps or [], "source": source, "input": info, **self.run}
             self.log.write(rec)
             results.append(rec)
             if explain and getattr(det, "can_explain", False):

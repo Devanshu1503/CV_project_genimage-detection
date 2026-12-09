@@ -7,6 +7,11 @@ import sys
 import threading
 from pathlib import Path
 
+# PyTorch only. transformers 4.x imports TensorFlow if it is installed, and in Anaconda on macOS
+# that import segfaults while DINOv2 / CLIP load (the server dies without an error message).
+os.environ.setdefault("USE_TF", "0")
+os.environ.setdefault("TRANSFORMERS_NO_TF", "1")
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.config import get_paths, load_config  # noqa: E402
@@ -87,10 +92,10 @@ def build_hub(project_root=None, models=None, device="auto", allow_untrained=Fal
 
 
 def build_service(project_root=None, models=None, device="auto", log=True, allow_untrained=False):
-    """Blocking load, used by the Gradio demo. Defaults to champion + explainer."""
+    """Blocking load, used by the Gradio demo. Defaults to the deployed model + explainer."""
     cfg = load_config()
     m = cfg["mlops"]
-    models = models or ",".join(dict.fromkeys([m["champion"], m["explainer"]]))
+    models = models or ",".join(dict.fromkeys([m["deployed"], m["explainer"]]))
     hub, cfg, root = build_hub(project_root, models, device, allow_untrained)
     if not hub.detectors:
         if not allow_untrained:

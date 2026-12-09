@@ -26,6 +26,7 @@ const toast = (msg, ms = 2600) => {
 const verdictOf = (p) => (Math.abs(p - S.thr) < S.band ? "uncertain" : p >= S.thr ? "fake" : "real");
 const label = (n) => (S.models.find((m) => m.name === n) || { label: n }).label;
 const ready = (m) => m.status === "ready" || m.status === "stand-in";
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 // models / sidebar
 async function loadModels() {
@@ -37,7 +38,7 @@ async function loadModels() {
   if (first) { S.thr = r.threshold; $("#thr").value = r.threshold; $("#thr-val").textContent = r.threshold.toFixed(2); }
   // select newly ready models of Problem 1 by default, keep user choices after that
   for (const m of S.models) {
-    if (ready(m) && !S._seen?.has(m.name)) { if (m.problem === 1 || S.selected.size === 0) S.selected.add(m.name); }
+    if (ready(m) && !S._seen?.has(m.name)) { if (m.problem === "1a" || m.deployed || S.selected.size === 0) S.selected.add(m.name); }
     if (ready(m)) (S._seen ||= new Set()).add(m.name);
   }
   renderModels();
@@ -47,8 +48,8 @@ async function loadModels() {
 }
 
 function renderModels() {
-  for (const p of [1, 2]) {
-    const box = $("#models-p" + p); box.innerHTML = "";
+  for (const [p, box] of [["1a", $("#models-p1")], ["1b", $("#models-p2")]]) {
+    box.innerHTML = "";
     for (const m of S.models.filter((m) => m.problem === p)) {
       const b = document.createElement("button");
       const on = S.selected.has(m.name);
@@ -178,7 +179,7 @@ function renderVerdicts() {
   const rows = $("#rows"), cons = $("#consensus");
   if (!S.last) {
     cons.className = "consensus pending";
-    cons.innerHTML = `<div><div class="big">ANALYSING…</div><div class="small">${S.fileName}</div></div>`;
+    cons.innerHTML = `<div><div class="big">ANALYSING…</div><div class="small">${esc(S.fileName)}</div></div>`;
     rows.innerHTML = ""; $("#facts").innerHTML = ""; return;
   }
   const res = S.last.results;

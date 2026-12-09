@@ -38,8 +38,24 @@ def test_lab_endpoints(client):
     s = client.post("/api/stress", files=f, data={"models": "clip", "family": "noise"}).json()
     assert len(s["scores"]["clip"]) == len(s["levels"])
     assert client.post("/api/analyze", files=f, data={"models": "dinov2"}).status_code == 409
+    assert {m["name"]: m["problem"] for m in ms["models"]}["clip_aug"] == "1b"
     assert client.post("/api/analyze", files={"file": ("x.txt", b"hi", "text/plain")}).status_code == 415
     assert client.get("/api/samples").json() == []  # no manifests in the temp project
     assert client.get("/api/sample", params={"id": "ADM/val/ai/x.PNG", "kind": "thumb"}).status_code == 404
     p = client.post("/predict?model=resnet50&explain=true", files=f).json()
     assert 0 <= p["p_fake"] <= 1 and "gradcam_png_base64" in p
+    assert p["latency_total_ms"] >= p["latency_ms"] and len(p["config_sha"]) == 12
+
+
+def test_validation_and_readiness(client):
+    f = {"file": ("x.jpg", _jpg(), "image/jpeg")}
+    bad = [('[["resize", 1000]]', 400), ('[["rotate", 1]]', 400), ("not json", 400), ('[["jpeg", 50]]', 200)]
+    for steps, code in bad:
+        assert client.post("/api/analyze", files=f, data={"models": "resnet50", "steps": steps}).status_code == code, steps
+    assert client.post("/api/analyze", files=f, data={"models": "resnet50", "threshold": "2"}).status_code == 422
+    # the deployed model (clip_aug) is not loaded in this test server: not ready, and no silent fallback
+    h = client.get("/health")
+    assert h.status_code == 503 and h.json()["ready"] is False
+    assert client.post("/predict", files=f).status_code == 503
+    assert client.post("/predict?model=nope", files=f).status_code == 404
+    assert client.post("/predict?model=resnet50", files={"file": ("x.txt", b"hi", "text/plain")}).status_code == 415
