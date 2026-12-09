@@ -73,6 +73,7 @@ API (`uvicorn app.api:app`, the lab UI is at `/`):
 | Uploads are compressed or resized | One JPEG 50 re-save: SD1.4 fake accuracy 0.96 -> 0.48 (nb 06) | Trained with augmentation (nb 08), monitor the upload JPEG quality |
 | Format shortcut | Raw files are 100% separable by metadata (nb 02) | Always re-encode on input, monitor the format mix |
 | Scores drift to "real" | Damage moves all scores down (nb 06) | PSI + fake-rate alerts, recalibrate the threshold |
+| Training-serving skew from the image library | Conda's Pillow decodes JPEGs with libjpeg 9, Colab's with libjpeg-turbo. On the same files CLIP scores moved by 0.05 on average (up to 0.46) and 3-6% of calls flipped. With libjpeg-turbo the gap is 0.0005 and 100% of calls match | Ship the PyPI Pillow wheel, check the JPEG codec at startup (`inference.jpeg_backend`, shown in `/health` and as a UI warning) |
 | Smooth real photos called fake | Grad-CAM errors on smooth surfaces (nb 04) | Uncertain band, human review |
 
 ## 4. Monitoring
@@ -120,6 +121,7 @@ Notebook 09 runs this rule on our own models. It checks whether CLIP + LR + aug 
 
 - **Data.** Manifests (`processed_index.csv`, `splits.csv`) with md5 and pHash per image, plus sampling seed 42. A dataset version is the manifest hash.
 - **Code.** Git commit. Notebooks only call `src/`.
+- **Environment.** Python packages pinned in the Docker image, including the JPEG codec (libjpeg-turbo, like Colab). A different decoder changes the pixels the model sees.
 - **Config.** `config.yaml` (preprocessing, hyperparameters, thresholds) is saved with each run.
 - **Models.** Checkpoint sha256 (`model_version` in every response and log line). `best.pt` stores epoch and val AUROC.
 - **Metrics.** The results CSVs per model x generator x condition, kept per release.
